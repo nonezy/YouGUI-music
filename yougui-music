@@ -1,0 +1,73 @@
+#!/bin/sh
+set -eu
+
+fail() {
+    printf '%s\n' "YouGUI-music — $*" >&2
+    exit 1
+}
+
+[ "$#" -le 1 ] || fail 'проверьте параметры запуска с помощью --help.'
+case ${1:-} in
+    -h|--help)
+        cat <<'HELP'
+YouGUI-music
+
+  yougui-music            открыть плеер
+  yougui-music --browser  открыть YouTube Music в обычном окне того же профиля
+  yougui-music --version  показать версию плеера
+
+Данные профиля хранятся в $XDG_DATA_HOME/yougui-music/chromium.
+По умолчанию XDG_DATA_HOME указывает на ~/.local/share.
+Путь к Chromium можно задать переменной YOUGUI_CHROMIUM.
+HELP
+        exit 0
+        ;;
+    --browser|--version|'') ;;
+    *) fail "неизвестный параметр $1. Список параметров выводит --help." ;;
+esac
+
+launcher=$(readlink -f -- "$0") || fail 'не удалось найти папку приложения.'
+extension=${launcher%/*}/extension
+[ -r "$extension/manifest.json" ] || fail "не найдено расширение в папке $extension."
+
+if [ "${1:-}" = --version ]; then
+    version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$extension/manifest.json")
+    [ -n "$version" ] || fail 'не удалось прочитать версию.'
+    printf 'YouGUI-music %s\n' "$version"
+    exit 0
+fi
+
+case $extension in
+    *,*) fail 'Chromium требует путь к расширению без запятых.' ;;
+esac
+
+chromium=${YOUGUI_CHROMIUM:-chromium}
+command -v -- "$chromium" >/dev/null 2>&1 || fail 'установите Chromium.'
+
+data_home=${XDG_DATA_HOME:-}
+case $data_home in
+    /*) ;;
+    *) data_home=$HOME/.local/share ;;
+esac
+profile=$data_home/yougui-music/chromium
+(umask 077 && mkdir -p -- "$profile") || fail "не удалось создать профиль $profile."
+export YOUGUI_PROFILE_DIR="$profile"
+if command -v python3 >/dev/null 2>&1; then
+    if ! python3 "${launcher%/*}/audio-host.py" --register "$profile"; then
+        printf '%s\n' 'YouGUI-music — не удалось зарегистрировать настройки звука.' >&2
+    fi
+fi
+
+url=https://music.youtube.com/
+case ${1:-} in
+    --browser) set -- --new-window "$url?yougui=official" ;;
+    *) set -- "--app=$url" ;;
+esac
+
+# Try HTTP/3 for YouTube's media CDN if TLS over TCP stalls.
+quic_hints='ConfigureQuicHints:wildcard_quic_hints/%2Egooglevideo%2Ecom%2C443%2C443'
+export YOUGUI_BROWSER_PID="$$"
+export PULSE_PROP="${PULSE_PROP:+$PULSE_PROP }application.id=io.github.nonezy.yougui_music"
+exec "$chromium" "--user-data-dir=$profile" "--load-extension=$extension" \
+    "--enable-features=$quic_hints" --no-first-run --no-default-browser-check \
+    --disable-background-mode "$@"

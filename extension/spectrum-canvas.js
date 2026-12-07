@@ -1,0 +1,94 @@
+(() => {
+  "use strict";
+
+  const FRAME_INTERVAL = 32;
+  const QUIET_LEVEL = -82;
+  const FULL_LEVEL = -25;
+  const GLOWS = [
+    { from: 40, to: 190, x: 52, y: 223, radius: 223, color: "139, 66, 227", opacity: .63 },
+    { from: 190, to: 2100, x: 86, y: 38, radius: 173, color: "190, 101, 238", opacity: .50 },
+    { from: 2100, to: 12000, x: 348, y: 211, radius: 177, color: "108, 147, 249", opacity: .46 },
+  ];
+
+  class YouGUISpectrumCanvas {
+    constructor(canvas) {
+      this.canvas = canvas;
+      // Broad gradients stay smooth at this resolution even on ultrawide displays.
+      canvas.width = 384;
+      canvas.height = 256;
+      this.context = canvas.getContext("2d");
+      this.analyser = null;
+      this.bands = [];
+      this.frame = null;
+      this.lastFrame = 0;
+      this.drawFrame = (time) => this.tick(time);
+      if (!this.context) return;
+
+      this.glows = GLOWS.map(({ x, y, radius, color, opacity }) => {
+        const gradient = this.context.createRadialGradient(x, y, 0, x, y, radius);
+        gradient.addColorStop(0, `rgba(${color},${opacity})`);
+        gradient.addColorStop(.52, `rgba(${color},${opacity * .43})`);
+        gradient.addColorStop(1, `rgba(${color},0)`);
+        return gradient;
+      });
+    }
+
+    setAnalyser(analyser) {
+      if (!this.context || this.analyser === analyser) return;
+      if (this.frame !== null) cancelAnimationFrame(this.frame);
+      this.frame = null;
+      this.lastFrame = 0;
+      this.analyser = analyser;
+      this.canvas.classList.remove("is-active");
+      if (!analyser) return;
+
+      this.bins = new Float32Array(analyser.frequencyBinCount);
+      const binWidth = analyser.context.sampleRate / analyser.fftSize;
+      this.bands = GLOWS.map(({ from, to }) => ({
+        start: Math.max(1, Math.ceil(from / binWidth)),
+        end: Math.min(this.bins.length, Math.ceil(to / binWidth)),
+        level: 0,
+      }));
+      this.frame = requestAnimationFrame(this.drawFrame);
+    }
+
+    tick(time) {
+      const elapsed = this.lastFrame ? time - this.lastFrame : FRAME_INTERVAL;
+      if (elapsed >= FRAME_INTERVAL) {
+        this.analyser.getFloatFrequencyData(this.bins);
+        const duration = Math.min(elapsed, 80);
+        const attack = 1 - Math.exp(-duration / 95);
+        const release = 1 - Math.exp(-duration / 270);
+        for (const band of this.bands) {
+          let peak = QUIET_LEVEL;
+          for (let bin = band.start; bin < band.end; bin++) {
+            peak = Math.max(peak, this.bins[bin]);
+          }
+          const normalized = Math.min(1, (peak - QUIET_LEVEL) / (FULL_LEVEL - QUIET_LEVEL));
+          const target = normalized ** 1.55;
+          band.level += (target - band.level) * (target > band.level ? attack : release);
+        }
+        this.paint();
+        this.lastFrame = time;
+      }
+      this.frame = requestAnimationFrame(this.drawFrame);
+    }
+
+    paint() {
+      const active = this.bands.some(({ level }) => level >= .008);
+      this.canvas.classList.toggle("is-active", active);
+      if (!active) return;
+
+      const { context, canvas: { width, height } } = this;
+      context.clearRect(0, 0, width, height);
+      this.bands.forEach(({ level }, index) => {
+        if (level < .008) return;
+        context.globalAlpha = level;
+        context.fillStyle = this.glows[index];
+        context.fillRect(0, 0, width, height);
+      });
+    }
+  }
+
+  globalThis.YouGUISpectrumCanvas = YouGUISpectrumCanvas;
+})();
