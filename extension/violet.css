@@ -1471,3 +1471,16 @@ input[type="range"]:disabled::-webkit-slider-thumb {
     border-color: Highlight;
   }
 }
+
+:host([data-android]) :is(.github-button, .audio-button, .spectrum-toggle, .search kbd, .volume) {
+  display: none;
+}
+
+:host([data-android]) :is(.top-actions > .icon-button, .now-actions > .icon-button) {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
+:host([data-android]) .search {
+  min-block-size: 44px;
+}

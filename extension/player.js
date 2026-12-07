@@ -325,7 +325,15 @@
       if (!row?.isConnected) return false;
       const published = this.lastState?.queue[index] ?? this.queueState[index];
       if (!published || text(row, ".song-title") !== published.title || text(row, ".byline") !== published.artist) return false;
-      const button = control(row, "ytmusic-play-button-renderer");
+      const selector = "ytmusic-play-button-renderer";
+      let button = control(row, selector);
+      if (!button && globalThis.YouGUIAndroid && row.matches("[is-mobile-web][clickable]")) {
+        // The mobile layout hides the thumbnail control while the Violet queue is open.
+        const mobileButton = row.querySelector(selector);
+        if (mobileButton && !mobileButton.closest("[disabled], [aria-disabled='true']")) {
+          button = mobileButton;
+        }
+      }
       if (!button) return false;
       button.click();
       return true;

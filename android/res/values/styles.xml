@@ -1,0 +1,9 @@
+<resources>
+    <style name="YouGUITheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#100d17</item>
+        <item name="android:statusBarColor">#100d17</item>
+        <item name="android:navigationBarColor">#100d17</item>
+        <item name="android:colorAccent">#c084fc</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -3,7 +3,9 @@
 
   const VIEW_KEY = "yougui-music.source";
   const GITHUB_URL = "https://github.com/nonezy/YouGUI-music";
-  const VERSION = chrome.runtime.getManifest().version;
+  const android = globalThis.YouGUIAndroid;
+  const diagnostics = android && globalThis.YouGUIDiagnostics;
+  const VERSION = android?.version ?? chrome.runtime.getManifest().version;
   const startInSource = new URLSearchParams(location.search).get("yougui") === "official";
   let source = startInSource || sessionStorage.getItem(VIEW_KEY) === "1";
   if (startInSource) sessionStorage.setItem(VIEW_KEY, "1");
@@ -72,8 +74,8 @@
           ${button("icon-button queue-toggle", "Очередь", "queue", 'aria-controls="queue-panel" aria-expanded="false"')}
           <div id="account-menu" class="account-menu panel" hidden>
             <button class="open-account" type="button">${icon("account")} Войти / аккаунт</button>
-            <a href="https://music.youtube.com/history?yougui=official" target="_blank" rel="noopener">${icon("history")} История прослушиваний</a>
-            <a href="https://myactivity.google.com/activitycontrols/youtube" target="_blank" rel="noopener">${icon("external")} Настройки истории</a>
+            <a class="history-link" href="https://music.youtube.com/history?yougui=official" target="_blank" rel="noopener">${icon("history")} История прослушиваний</a>
+            <a class="history-settings" href="https://myactivity.google.com/activitycontrols/youtube" target="_blank" rel="noopener">${icon("external")} Настройки истории</a>
           </div>
         </div>
       </header>
@@ -187,6 +189,16 @@
     </dialog>
   `;
 
+  // Android runs Violet in the page world, where YouTube enforces Trusted Types.
+  // This policy accepts only the bundled markup and icons. Track data uses DOM text nodes.
+  const templatePolicy = android && globalThis.trustedTypes?.createPolicy("yougui-violet", {
+    createHTML(value) {
+      if (value === ui || Object.keys(icons).some((name) => value === icon(name))) return value;
+      throw new TypeError("Unexpected Violet template");
+    },
+  });
+  const html = (template) => templatePolicy ? templatePolicy.createHTML(template) : template;
+
   function readyForApp() {
     const app = document.querySelector("ytmusic-app");
     if (app) return Promise.resolve(app);
@@ -208,23 +220,32 @@
 
   async function mount() {
     const original = await readyForApp();
-    if (!original) return;
+    if (!original) {
+      diagnostics?.record("violet_mount_missing");
+      return;
+    }
 
-    const css = await fetch(chrome.runtime.getURL("violet.css"));
-    if (!css.ok) throw new Error("Не удалось загрузить оформление.");
+    let stylesheet = android?.stylesheet;
+    if (!android) {
+      const css = await fetch(chrome.runtime.getURL("violet.css"));
+      if (!css.ok) throw new Error("Не удалось загрузить оформление.");
+      stylesheet = await css.text();
+    }
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(await css.text());
+    sheet.replaceSync(stylesheet);
 
     const host = document.createElement("div");
     host.id = "yougui-music";
+    host.toggleAttribute("data-android", Boolean(android));
     host.toggleAttribute("data-source", source);
     const root = host.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [sheet];
-    root.innerHTML = ui;
+    root.innerHTML = html(ui);
     document.body.append(host);
+    diagnostics?.observe(root);
 
     const find = (selector) => root.querySelector(selector);
-    const spectrum = globalThis.YouGUISpectrum.mount(root);
+    const spectrum = android ? () => {} : globalThis.YouGUISpectrum.mount(root);
     const shell = find(".shell");
     const now = find(".now");
     const workspace = find(".workspace");
@@ -307,12 +328,12 @@
       mascot.hidden = false;
       record.hidden = true;
     }, { once: true });
-    mascot.src = chrome.runtime.getURL("assets/nocta.webp");
+    mascot.src = android?.mascot ?? chrome.runtime.getURL("assets/nocta.webp");
 
     function paintButton(element, name, label) {
       if (element.dataset.icon !== name) {
         element.dataset.icon = name;
-        element.innerHTML = icon(name);
+        element.innerHTML = html(icon(name));
       }
       setLabel(element, label);
     }
@@ -441,7 +462,7 @@
           img.src = thumbnail;
           thumb.append(img);
         }
-        thumb.insertAdjacentHTML("afterbegin", icon("music"));
+        thumb.insertAdjacentHTML("afterbegin", html(icon("music")));
 
         const info = document.createElement("span");
         info.className = "queue-meta";
@@ -458,7 +479,7 @@
         if (item.current) {
           const indicator = document.createElement("span");
           indicator.className = "queue-current";
-          indicator.innerHTML = icon("play");
+          indicator.innerHTML = html(icon("play"));
           row.append(indicator);
         }
         li.append(row);
@@ -552,6 +573,7 @@
 
     function setQueue(open, focus = true) {
       queueOpen = open;
+      diagnostics?.record(open ? "queue_open" : "queue_closed");
       host.toggleAttribute("data-queue-open", open);
       queueToggle.setAttribute("aria-expanded", String(open));
       const modal = open && !wide.matches;
@@ -754,6 +776,7 @@
         finishMiniMotion();
       }
       source = value;
+      diagnostics?.record(value ? "view_youtube" : "view_violet");
       if (remember) {
         if (value) sessionStorage.setItem(VIEW_KEY, "1");
         else sessionStorage.removeItem(VIEW_KEY);
@@ -806,7 +829,7 @@
         /^(Библиотека|Library)$/iu.test(item.querySelector(".title")?.textContent.trim()),
       );
       if (entry) entry.click();
-      else if (state.available) window.open("/library?yougui=official", "_blank", "noopener");
+      else if (!android && state.available) window.open("/library?yougui=official", "_blank", "noopener");
       else location.assign("/library");
     }
 
@@ -816,6 +839,7 @@
         'ytmusic-nav-bar button#avatar-btn, ytmusic-nav-bar button.avatar-button, ytmusic-nav-bar ytmusic-avatar-container button',
       );
       const signIn = original.querySelector('a[href^="https://accounts.google.com/ServiceLogin"]');
+      diagnostics?.record(avatar ? "account_avatar" : signIn ? "account_sign_in_link" : "account_control_missing");
       (avatar || signIn)?.click();
     }
 
@@ -926,11 +950,15 @@
     state = player.snapshot();
     setQueue(queueOpen, false);
     setSource(source, false);
-    globalThis.YouGUIAudio.mount(root);
+    if (!android) globalThis.YouGUIAudio.mount(root);
+    diagnostics?.record("violet_mounted");
   }
 
   function launch() {
-    mount().catch((error) => console.warn("YouGUI-music:", error));
+    mount().catch((error) => {
+      if (diagnostics) diagnostics.record("violet_mount_error");
+      else console.warn("YouGUI-music:", error);
+    });
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", launch, { once: true });
