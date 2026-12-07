@@ -160,7 +160,10 @@
     value: Object.freeze({
       record,
       observe,
-      drain: () => events.splice(0),
+      drain: () => {
+        recordRoute();
+        return events.splice(0);
+      },
     }),
   });
 })();

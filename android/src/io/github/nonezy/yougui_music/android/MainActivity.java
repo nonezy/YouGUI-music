@@ -133,7 +133,9 @@ public final class MainActivity extends Activity {
         setContentView(content);
 
         createWebView();
-        if (state == null || web.restoreState(state) == null) web.loadUrl(MUSIC_URL);
+        // Chromium navigation state can exceed Android's Activity transaction size.
+        // Each new Activity opens the home page using the existing cookie store.
+        web.loadUrl(MUSIC_URL);
         watchdog.scheduleWithFixedDelay(this::checkHeartbeat, 2, 2, TimeUnit.SECONDS);
     }
 
@@ -321,7 +323,7 @@ public final class MainActivity extends Activity {
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("text/plain")
                     .putExtra(Intent.EXTRA_TITLE, "yougui-diagnostics-" + new SimpleDateFormat(
-                        "yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".jsonl");
+                        "yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".txt");
                 try {
                     startActivityForResult(intent, EXPORT_REQUEST);
                 } catch (ActivityNotFoundException error) {
@@ -403,12 +405,6 @@ public final class MainActivity extends Activity {
         } catch (IOException error) {
             throw new IllegalStateException("Missing packaged Violet assets", error);
         }
-    }
-
-    @Override
-    public void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        if (web != null) web.saveState(state);
     }
 
     @Override
