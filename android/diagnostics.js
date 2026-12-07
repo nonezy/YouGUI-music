@@ -45,6 +45,8 @@
     "tap_delay_100ms", "tap_delay_500ms", "transport_site_button", "transport_missing",
     "transport_pause_request", "transport_play_request", "transport_play_denied",
     "transport_play_interrupted", "transport_play_failed",
+    "transport_track_changed", "transport_repeat_changed", "transport_shuffle_changed",
+    "transport_skip_player", "transport_skip_player_error", "transport_skip_site_button",
     "route_home", "route_search", "route_library", "route_history", "route_player", "route_other",
     ...Object.values(actions), ...Object.values(mediaEvents), ...mediaErrors,
   ]);

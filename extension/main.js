@@ -308,6 +308,7 @@
     let seeking = false;
     let originalInert = false;
     let originalOverflow;
+    let originalOpacity;
     let seekDelay;
     let volumeDelay;
     let lastCondition;
@@ -756,6 +757,10 @@
     function setPageInteraction() {
       const pageStyle = document.documentElement.style;
       if (source || mini) {
+        if (originalOpacity) {
+          original.style.setProperty("opacity", ...originalOpacity);
+          originalOpacity = null;
+        }
         if (originalInert) original.inert = false;
         originalInert = false;
         if (originalOverflow) {
@@ -763,6 +768,11 @@
           originalOverflow = null;
         }
       } else {
+        if (android && !originalOpacity) {
+          // The full overlay covers the site, but the official player still needs its layout.
+          originalOpacity = [original.style.getPropertyValue("opacity"), original.style.getPropertyPriority("opacity")];
+          original.style.setProperty("opacity", "0", "important");
+        }
         if (!original.inert) {
           original.inert = true;
           originalInert = true;

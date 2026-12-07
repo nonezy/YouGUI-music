@@ -77,7 +77,9 @@ public final class MainActivity extends Activity {
         "page_long_task_playback", "tap_delay_100ms", "tap_delay_500ms",
         "transport_site_button", "transport_missing", "transport_pause_request",
         "transport_play_request", "transport_play_denied", "transport_play_interrupted",
-        "transport_play_failed"));
+        "transport_play_failed", "transport_track_changed", "transport_repeat_changed",
+        "transport_shuffle_changed", "transport_skip_player", "transport_skip_player_error",
+        "transport_skip_site_button"));
     private static final String DRAIN_SCRIPT = "(function () {"
         + "if (location.origin !== 'https://music.youtube.com' || window.top !== window) return [];"
         + "return window.YouGUIDiagnostics?.drain() || []; })()";
@@ -273,7 +275,7 @@ public final class MainActivity extends Activity {
         diagnostics.record("environment", "sdk=" + Build.VERSION.SDK_INT
             + " device=" + Diagnostics.safeToken(Build.MANUFACTURER + " " + Build.MODEL)
             + " webview=" + (webView == null ? "missing" : Diagnostics.safeToken(webView.versionName))
-            + " release=0.3.0-android-exp.5");
+            + " release=0.3.0-android-exp.6");
         recordDisplay(config);
         if (Build.VERSION.SDK_INT >= 30) {
             ActivityManager manager = getSystemService(ActivityManager.class);

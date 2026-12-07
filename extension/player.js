@@ -191,6 +191,19 @@
         if (this.closed) return;
         const state = this.snapshot();
         if (!sameState(this.lastState, state)) {
+          const previous = this.lastState;
+          const diagnostics = previous && globalThis.YouGUIDiagnostics;
+          if (diagnostics && state.available) {
+            if (state.title !== previous.title || state.artist !== previous.artist) {
+              diagnostics.record("transport_track_changed");
+            }
+            if (previous.repeat !== undefined && state.repeat !== undefined && state.repeat !== previous.repeat) {
+              diagnostics.record("transport_repeat_changed");
+            }
+            if (previous.shuffle !== undefined && state.shuffle !== undefined && state.shuffle !== previous.shuffle) {
+              diagnostics.record("transport_shuffle_changed");
+            }
+          }
           this.lastState = state;
           this.onState(state);
         }
@@ -334,12 +347,31 @@
       return true;
     }
 
+    skip(selector, playerMethod) {
+      if (!ANDROID) return this.clickControl(selector);
+      this.bindRoots();
+      if (this.ad) return false;
+      const diagnostics = globalThis.YouGUIDiagnostics;
+      if (typeof this.player?.[playerMethod] === "function") {
+        try {
+          this.player[playerMethod]();
+          diagnostics?.record("transport_skip_player");
+          return true;
+        } catch {
+          diagnostics?.record("transport_skip_player_error");
+        }
+      }
+      const clicked = this.clickControl(selector);
+      diagnostics?.record(clicked ? "transport_skip_site_button" : "transport_missing");
+      return clicked;
+    }
+
     previous() {
-      return this.clickControl(PREVIOUS);
+      return this.skip(PREVIOUS, "previousVideo");
     }
 
     next() {
-      return this.clickControl(NEXT);
+      return this.skip(NEXT, "nextVideo");
     }
 
     seek(seconds) {

@@ -37,7 +37,7 @@ if [[ ! -f "$out/debug.keystore" ]]; then
         -storepass android -alias androiddebugkey -keypass android -keyalg RSA \
         -keysize 2048 -validity 3650 -dname 'CN=YouGUI-music Experimental,O=Android,C=US')
 fi
-apk="$out/yougui-music-android-exp.5.apk"
+apk="$out/yougui-music-android-exp.6.apk"
 "$tools/apksigner" sign --ks "$out/debug.keystore" --ks-pass pass:android \
     --ks-key-alias androiddebugkey --out "$temp/signed.apk" "$temp/aligned.apk"
 "$tools/apksigner" verify "$temp/signed.apk"
