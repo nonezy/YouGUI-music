@@ -39,6 +39,7 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URISyntaxException;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
@@ -180,12 +181,20 @@ public final class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri url = request.getUrl();
-                if (isHost(url, MUSIC_HOST) || isHost(url, GOOGLE_ACCOUNTS)
-                        || isHost(url, GOOGLE_HISTORY)) {
-                    return false;
+                if (inWebView(url)) return false;
+
+                String context = site(view.getUrl()) + "->" + site(url.toString())
+                    + " redirect=" + request.isRedirect() + " gesture=" + request.hasGesture();
+                if ("intent".equals(url.getScheme())) {
+                    Uri fallback = webFallback(url);
+                    if (fallback != null) {
+                        diagnostics.record("nav.web_fallback", context + " to=" + site(fallback.toString()));
+                        view.loadUrl(fallback.toString());
+                        return true;
+                    }
                 }
                 boolean external = "https".equals(url.getScheme()) && request.hasGesture();
-                diagnostics.record(external ? "nav.external" : "nav.blocked", site(url.toString()));
+                diagnostics.record(external ? "nav.external" : "nav.blocked", context);
                 if (external) openInBrowser(url);
                 return true;
             }
@@ -255,7 +264,7 @@ public final class MainActivity extends Activity {
         diagnostics.record("environment", "sdk=" + Build.VERSION.SDK_INT
             + " device=" + Diagnostics.safeToken(Build.MANUFACTURER + " " + Build.MODEL)
             + " webview=" + (webView == null ? "missing" : Diagnostics.safeToken(webView.versionName))
-            + " release=0.3.0-android-exp.2");
+            + " release=0.3.0-android-exp.3");
         recordDisplay(config);
         if (Build.VERSION.SDK_INT >= 30) {
             ActivityManager manager = getSystemService(ActivityManager.class);
@@ -370,11 +379,43 @@ public final class MainActivity extends Activity {
         if (isHost(parsed, MUSIC_HOST)) return "music";
         if (isHost(parsed, GOOGLE_ACCOUNTS)) return "google_accounts";
         if (isHost(parsed, GOOGLE_HISTORY)) return "google_history";
+        if (isHost(parsed, "gds.google.com")) return "google_device_sign_in";
+        if (isHost(parsed, "accounts.youtube.com")) return "youtube_accounts";
+        if (isYouTubeWeb(parsed)) return "youtube_web";
+        String scheme = parsed.getScheme();
+        if ("intent".equals(scheme)) return "android_intent";
+        if ("vnd.youtube".equals(scheme) || "vnd.youtube.music".equals(scheme)) return "youtube_app_link";
+        if (!"https".equals(scheme)) return "other_scheme";
         String host = parsed.getHost();
         if (host != null && host.endsWith(".googlevideo.com")) return "media_cdn";
         if (host != null && (host.endsWith(".ytimg.com") || host.endsWith(".ggpht.com")
             || host.endsWith(".googleusercontent.com"))) return "artwork_cdn";
         return "other";
+    }
+
+    private static boolean isYouTubeWeb(Uri url) {
+        return isHost(url, "youtube.com") || isHost(url, "www.youtube.com")
+            || isHost(url, "m.youtube.com");
+    }
+
+    private static boolean inWebView(Uri url) {
+        return isHost(url, MUSIC_HOST) || isHost(url, GOOGLE_ACCOUNTS) || isHost(url, GOOGLE_HISTORY)
+            || isHost(url, "gds.google.com") || isHost(url, "accounts.youtube.com") || isYouTubeWeb(url);
+    }
+
+    private static Uri webFallback(Uri intentUri) {
+        try {
+            // Use only the fallback supplied for browsers, never the native intent or its extras.
+            String fallback = Intent.parseUri(intentUri.toString(), Intent.URI_INTENT_SCHEME)
+                .getStringExtra("browser_fallback_url");
+            if (fallback != null) {
+                Uri url = Uri.parse(fallback);
+                if (inWebView(url)) return url;
+            }
+        } catch (URISyntaxException ignored) {
+            // An unrecognized intent URL remains blocked.
+        }
+        return null;
     }
 
     private static boolean isMusicPage(String url) {
