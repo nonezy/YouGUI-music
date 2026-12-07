@@ -1,7 +1,11 @@
 (() => {
   "use strict";
 
+  const ANDROID = Boolean(globalThis.YouGUIAndroid);
   const BAR = "ytmusic-player-bar";
+  const BAR_ATTRIBUTES = ["active", "aria-disabled", "disabled", "hidden", "inert",
+    "repeat-mode", "shuffle-on", "src"];
+  if (!ANDROID) BAR_ATTRIBUTES.push("value");
   const PLAYER = "ytmusic-player #movie_player";
   const QUEUE = "ytmusic-player-queue";
   const QUEUE_ROW = "ytmusic-player-queue-item";
@@ -140,7 +144,7 @@
         this.barObserver.disconnect();
         if (bar) {
           this.barObserver.observe(bar, {
-            attributeFilter: ["active", "aria-disabled", "disabled", "hidden", "inert", "repeat-mode", "shuffle-on", "src", "value"],
+            attributeFilter: BAR_ATTRIBUTES,
             childList: true,
             characterData: true,
             subtree: true,
@@ -275,9 +279,9 @@
         buffering: Boolean(!this.ad && available && (nativeSpinner || (media && !media.paused && media.readyState < 3))),
         volume: numberAttribute(volumeSlider, "value") ?? Math.round((media?.volume ?? 1) * 100),
         muted: media?.muted ?? false,
-        canToggle: available && Boolean(control(this.bar, PLAY)),
-        canPrevious: available && !this.ad && Boolean(control(this.bar, PREVIOUS)),
-        canNext: available && !this.ad && Boolean(control(this.bar, NEXT)),
+        canToggle: available && Boolean((ANDROID && !this.ad && media) || this.findControl(PLAY)),
+        canPrevious: available && !this.ad && Boolean(this.findControl(PREVIOUS)),
+        canNext: available && !this.ad && Boolean(this.findControl(NEXT)),
         queue: this.readQueue(),
         lyrics: this.readLyrics(available ? title : ""),
         available,
@@ -288,16 +292,46 @@
       };
     }
 
+    findControl(selector) {
+      const current = control(this.bar, selector);
+      if (current || !ANDROID) return current;
+      for (const bar of document.querySelectorAll(BAR)) {
+        if (bar === this.bar) continue;
+        const alternate = control(bar, selector);
+        if (alternate) return alternate;
+      }
+      return null;
+    }
+
     clickControl(selector, allowAd = false) {
       if (this.ad && !allowAd) return false;
-      const button = control(this.bar, selector);
+      const button = this.findControl(selector);
       if (!button) return false;
       button.click();
       return true;
     }
 
     toggle() {
-      return this.clickControl(PLAY, true);
+      if (!ANDROID) return this.clickControl(PLAY, true);
+      this.bindRoots();
+      const media = this.media;
+      const diagnostics = globalThis.YouGUIDiagnostics;
+      if (this.ad || !media || (!media.currentSrc && media.readyState === 0)) {
+        const clicked = this.clickControl(PLAY, true);
+        diagnostics?.record(clicked ? "transport_site_button" : "transport_missing");
+        return clicked;
+      }
+      if (!media.paused && !media.ended) {
+        diagnostics?.record("transport_pause_request");
+        media.pause();
+      } else {
+        diagnostics?.record("transport_play_request");
+        media.play().catch((error) => {
+          diagnostics?.record(error?.name === "NotAllowedError" ? "transport_play_denied"
+            : error?.name === "AbortError" ? "transport_play_interrupted" : "transport_play_failed");
+        });
+      }
+      return true;
     }
 
     previous() {
@@ -327,7 +361,7 @@
       if (!published || text(row, ".song-title") !== published.title || text(row, ".byline") !== published.artist) return false;
       const selector = "ytmusic-play-button-renderer";
       let button = control(row, selector);
-      if (!button && globalThis.YouGUIAndroid && row.matches("[is-mobile-web][clickable]")) {
+      if (!button && ANDROID && row.matches("[is-mobile-web][clickable]")) {
         // The mobile layout hides the thumbnail control while the Violet queue is open.
         const mobileButton = row.querySelector(selector);
         if (mobileButton && !mobileButton.closest("[disabled], [aria-disabled='true']")) {

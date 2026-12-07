@@ -367,6 +367,10 @@
       if (!displayedCover) return;
       const previousCover = displayedCover;
       displayedCover = null;
+      if (android) {
+        previousCover.remove();
+        return;
+      }
       const opacity = getComputedStyle(previousCover).opacity;
       previousCover.getAnimations().forEach((animation) => animation.cancel());
       const fade = previousCover.animate([{ opacity }, { opacity: 0 }], {
@@ -403,7 +407,7 @@
         fadeOutCover();
         displayedCover = image;
         cover.append(image);
-        image.animate([{ opacity: 0 }, { opacity: 1 }], {
+        if (!android) image.animate([{ opacity: 0 }, { opacity: 1 }], {
           duration: reducedMotion.matches ? 0 : 260,
           easing: "ease-out",
         });
@@ -682,7 +686,7 @@
 
     function setMini(value) {
       if (value === mini) return;
-      const animated = !source && !reducedMotion.matches;
+      const animated = !android && !source && !reducedMotion.matches;
       const from = animated && miniElements.map(miniGeometry);
       const fromSurface = animated && (miniMotion?.surface || (mini ? shell : now)).getBoundingClientRect();
       const leaving = animated && value ? captureLeavingPanels() : [];

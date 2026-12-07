@@ -41,7 +41,10 @@
     "account_sign_in_link", "account_avatar", "account_control_missing",
     "submit_search", "change_seek", "js_error", "js_unhandled_rejection",
     "network_online", "network_offline", "page_visible", "page_hidden", "page_long_task",
-    "media_buffering_10s", "media_buffering_30s",
+    "media_buffering_10s", "media_buffering_30s", "page_long_task_playback",
+    "tap_delay_100ms", "tap_delay_500ms", "transport_site_button", "transport_missing",
+    "transport_pause_request", "transport_play_request", "transport_play_denied",
+    "transport_play_interrupted", "transport_play_failed",
     "route_home", "route_search", "route_library", "route_history", "route_player", "route_other",
     ...Object.values(actions), ...Object.values(mediaEvents), ...mediaErrors,
   ]);
@@ -152,8 +155,23 @@
       const now = performance.now();
       if (now - lastLongTask < 10000 || !entries.getEntries().some((entry) => entry.duration >= 200)) return;
       lastLongTask = now;
-      record("page_long_task");
+      const media = document.querySelector("ytmusic-player #movie_player video.html5-main-video");
+      record(media && !media.paused && !media.ended ? "page_long_task_playback" : "page_long_task");
     }).observe({ type: "longtask" });
+  }
+
+  if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes("event")) {
+    let lastTapDelay = -5000;
+    new PerformanceObserver((entries) => {
+      const now = performance.now();
+      if (now - lastTapDelay < 5000) return;
+      const delays = entries.getEntries().filter((entry) => entry.name === "click")
+        .map((entry) => entry.duration);
+      const longest = Math.max(0, ...delays);
+      if (longest < 100) return;
+      lastTapDelay = now;
+      record(longest >= 500 ? "tap_delay_500ms" : "tap_delay_100ms");
+    }).observe({ type: "event", durationThreshold: 100 });
   }
 
   Object.defineProperty(globalThis, "YouGUIDiagnostics", {

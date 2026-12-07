@@ -1484,3 +1484,14 @@ input[type="range"]:disabled::-webkit-slider-thumb {
 :host([data-android]) .search {
   min-block-size: 44px;
 }
+
+
+:host([data-android]) {
+  --source-enter: 0s;
+  --source-exit: 0s;
+}
+
+:host([data-android][data-source]:not([data-mini])) .now {
+  scale: none;
+  filter: none;
+}

@@ -73,7 +73,11 @@ public final class MainActivity extends Activity {
         "media_error_aborted", "media_error_network", "media_error_decode", "media_error_src",
         "media_error", "network_online", "network_offline", "page_visible", "page_hidden",
         "page_long_task", "media_buffering_10s", "media_buffering_30s", "route_home",
-        "route_search", "route_library", "route_history", "route_player", "route_other"));
+        "route_search", "route_library", "route_history", "route_player", "route_other",
+        "page_long_task_playback", "tap_delay_100ms", "tap_delay_500ms",
+        "transport_site_button", "transport_missing", "transport_pause_request",
+        "transport_play_request", "transport_play_denied", "transport_play_interrupted",
+        "transport_play_failed"));
     private static final String DRAIN_SCRIPT = "(function () {"
         + "if (location.origin !== 'https://music.youtube.com' || window.top !== window) return [];"
         + "return window.YouGUIDiagnostics?.drain() || []; })()";
@@ -269,7 +273,7 @@ public final class MainActivity extends Activity {
         diagnostics.record("environment", "sdk=" + Build.VERSION.SDK_INT
             + " device=" + Diagnostics.safeToken(Build.MANUFACTURER + " " + Build.MODEL)
             + " webview=" + (webView == null ? "missing" : Diagnostics.safeToken(webView.versionName))
-            + " release=0.3.0-android-exp.4");
+            + " release=0.3.0-android-exp.5");
         recordDisplay(config);
         if (Build.VERSION.SDK_INT >= 30) {
             ActivityManager manager = getSystemService(ActivityManager.class);
