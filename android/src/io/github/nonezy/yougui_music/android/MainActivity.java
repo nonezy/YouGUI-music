@@ -56,6 +56,8 @@ public final class MainActivity extends Activity {
     private static final String MUSIC_HOST = "music.youtube.com";
     private static final String MUSIC_URL = "https://" + MUSIC_HOST + "/";
     private static final String GOOGLE_ACCOUNTS = "accounts.google.com";
+    private static final String GOOGLE_PROFILE = "myaccount.google.com";
+    private static final String GOOGLE_DEVICE_SIGN_IN = "gds.google.com";
     private static final String GOOGLE_HISTORY = "myactivity.google.com";
     private static final int EXPORT_REQUEST = 701;
     private static final int BACKGROUND = Color.rgb(16, 13, 23);
@@ -181,9 +183,12 @@ public final class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri url = request.getUrl();
-                if (inWebView(url)) return false;
+                if (inWebView(url)) {
+                    if (isHost(url, GOOGLE_PROFILE)) diagnostics.record("nav.google_profile");
+                    return false;
+                }
 
-                String context = site(view.getUrl()) + "->" + site(url.toString())
+                String context = site(view.getUrl()) + "->" + navigationTarget(url)
                     + " redirect=" + request.isRedirect() + " gesture=" + request.hasGesture();
                 if ("intent".equals(url.getScheme())) {
                     Uri fallback = webFallback(url);
@@ -264,7 +269,7 @@ public final class MainActivity extends Activity {
         diagnostics.record("environment", "sdk=" + Build.VERSION.SDK_INT
             + " device=" + Diagnostics.safeToken(Build.MANUFACTURER + " " + Build.MODEL)
             + " webview=" + (webView == null ? "missing" : Diagnostics.safeToken(webView.versionName))
-            + " release=0.3.0-android-exp.3");
+            + " release=0.3.0-android-exp.4");
         recordDisplay(config);
         if (Build.VERSION.SDK_INT >= 30) {
             ActivityManager manager = getSystemService(ActivityManager.class);
@@ -373,13 +378,28 @@ public final class MainActivity extends Activity {
         return (request.isForMainFrame() ? "main " : "sub ") + site(request.getUrl().toString());
     }
 
+    private static String navigationTarget(Uri url) {
+        String category = site(url.toString());
+        String host = url.getHost();
+        if ("other".equals(category) && host != null
+                && host.matches("[a-zA-Z0-9.-]{1,96}") && (host.endsWith(".google.com")
+                    || host.endsWith(".youtube.com") || host.equals("google.com"))) {
+            return "first_party_host=" + host;
+        }
+        return category;
+    }
+
     private static String site(String url) {
         if (url == null) return "unknown";
         Uri parsed = Uri.parse(url);
         if (isHost(parsed, MUSIC_HOST)) return "music";
         if (isHost(parsed, GOOGLE_ACCOUNTS)) return "google_accounts";
         if (isHost(parsed, GOOGLE_HISTORY)) return "google_history";
-        if (isHost(parsed, "gds.google.com")) return "google_device_sign_in";
+        if (isHost(parsed, GOOGLE_PROFILE)) return "google_profile";
+        if (isHost(parsed, GOOGLE_DEVICE_SIGN_IN)) {
+            return "/web/homeaddress".equals(parsed.getPath())
+                ? "google_home_address_prompt" : "google_device_sign_in";
+        }
         if (isHost(parsed, "accounts.youtube.com")) return "youtube_accounts";
         if (isYouTubeWeb(parsed)) return "youtube_web";
         String scheme = parsed.getScheme();
@@ -400,7 +420,8 @@ public final class MainActivity extends Activity {
 
     private static boolean inWebView(Uri url) {
         return isHost(url, MUSIC_HOST) || isHost(url, GOOGLE_ACCOUNTS) || isHost(url, GOOGLE_HISTORY)
-            || isHost(url, "gds.google.com") || isHost(url, "accounts.youtube.com") || isYouTubeWeb(url);
+            || isHost(url, GOOGLE_PROFILE) || isHost(url, GOOGLE_DEVICE_SIGN_IN)
+            || isHost(url, "accounts.youtube.com") || isYouTubeWeb(url);
     }
 
     private static Uri webFallback(Uri intentUri) {
