@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YouGUI player panel regression tests</title>
+<output>Running…</output>
+<ytmusic-app>
+  <ytmusic-player><div id="movie_player"><video class="html5-main-video"></video></div></ytmusic-player>
+</ytmusic-app>
+<script src="../extension/player.js"></script>
+<script>
+(async () => {
+  const app = document.querySelector("ytmusic-app");
+  const media = app.querySelector("video");
+  Object.defineProperties(media, {
+    duration: { value: 180 },
+    seekable: { value: { length: 1 } },
+  });
+
+  function assert(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  function addPanel(tag, markup) {
+    const panel = document.createElement(tag);
+    panel.innerHTML = markup;
+    app.append(panel);
+    return panel;
+  }
+
+  const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+  const top = addPanel("ytmusic-player-bar", `
+    <div class="content-info-wrapper"><span class="title">Previous track</span></div>
+    <button id="play-pause-button" disabled></button><div id="progress-bar" hidden></div>`);
+  top.setAttribute("disable-progress-bar", "");
+  let state;
+  const player = new YouGUIPlayer(next => { state = next; });
+  try {
+    await nextTask();
+    assert(!state.seekable && !state.canToggle, "Disabled native controls must stay disabled");
+
+    const bar = addPanel("ytmusic-player-bar", `
+      <div class="content-info-wrapper"><span class="title">First track</span></div>
+      <button id="play-pause-button">Play</button><div id="progress-bar"></div>`);
+    await nextTask();
+    assert(state.title === "First track", "Prefer metadata from the main transport");
+    assert(state.seekable && state.canToggle, "Discover a second panel while paused");
+    let seconds;
+    bar.querySelector("#progress-bar").onchange = e => { seconds = e.target.getAttribute("value"); };
+    assert(player.seek(45) && seconds === "45", "Seek must reach the available Polymer slider");
+    assert(!top.querySelector("#progress-bar").hasAttribute("value"), "Leave the hidden slider alone");
+
+    const page = addPanel("ytmusic-player-page", `
+      <ytmusic-player-controls><div id="progress-bar"></div></ytmusic-player-controls>`);
+    bar.style.visibility = "hidden";
+    bar.querySelector("#progress-bar").setAttribute("aria-disabled", "true");
+    await nextTask();
+    assert(state.title === "First track", "Keep metadata when the site collapses its panels");
+    page.querySelector("#progress-bar").onchange = e => { seconds = e.target.getAttribute("value"); };
+    assert(player.seek(61) && seconds === "61", "Use the expanded transport when the bars disable seeking");
+    page.remove();
+    bar.remove();
+    top.remove();
+    const mini = addPanel("ytmusic-miniplayer", `
+      <div class="ytmusicTrackInfoTitle">Second track</div><span class="ytmusicTrackInfoBylineItem">Artist</span>
+      <div class="ytmusicPlayerControlsPlayPauseButton"><button>Pause</button></div>
+      <input type="range" class="ytMusicMiniPlayerProgressBar" max="180" value="15">`);
+    await nextTask();
+    assert(state.title === "Second track" && state.artist === "Artist", "Update metadata after replacing the panel");
+    let clicks = 0;
+    mini.querySelector("button").onclick = () => clicks++;
+    assert(state.canToggle && player.toggle() && clicks === 1, "Route playback to the miniplayer");
+    let rangeValue;
+    mini.querySelector("input").oninput = e => { rangeValue = e.target.valueAsNumber; };
+    assert(player.seek(92) && rangeValue === 92, "Commit a miniplayer seek via input");
+    app.querySelector("#movie_player").classList.add("ad-showing");
+    await nextTask();
+    assert(!state.seekable && !player.seek(5), "Keep seeking disabled during ads");
+    app.querySelector("#movie_player").classList.remove("ad-showing");
+    mini.querySelector("input").disabled = true;
+    await nextTask();
+    assert(!state.seekable && !player.seek(5), "Respect a disabled range after a state change");
+
+    const movie = media.parentElement;
+    const layer = document.createElement("section");
+    movie.append(layer);
+    await nextTask();
+    layer.innerHTML = `<div class="ytp-error" role="alert">
+      <div class="ytp-error-content-wrap-reason"><span>Track unavailable</span></div>
+      <button>Dismiss</button></div>`;
+    // A collapsed official player still supplies the status displayed in Violet.
+    movie.parentElement.style.display = "none";
+    await nextTask();
+    assert(state.notice === "Track unavailable", "Read the native reason without action labels");
+    const reason = layer.querySelector("span");
+    reason.firstChild.data = "Sign in to listen";
+    await nextTask();
+    assert(state.notice === "Sign in to listen", "Observe a revised error while the track is stopped");
+    layer.hidden = true;
+    await nextTask();
+    assert(!state.notice, "Clear a locally hidden error");
+    layer.hidden = false;
+    await nextTask();
+    assert(state.notice === "Sign in to listen", "Show the error when YouTube reopens it");
+    const alert = layer.firstElementChild;
+    alert.remove();
+    await nextTask();
+    assert(!state.notice, "Clear the status when YouTube removes its alert");
+    layer.append(alert);
+    await nextTask();
+    assert(state.notice === "Sign in to listen", "Read a newly inserted alert");
+    Object.defineProperties(media, { paused: { configurable: true, value: false }, readyState: { value: 4 } });
+    media.dispatchEvent(new Event("playing"));
+    await nextTask();
+    assert(!state.notice, "Clear stale native text as soon as playback resumes");
+    Object.defineProperty(media, "paused", { value: true });
+    media.dispatchEvent(new Event("pause"));
+    await nextTask();
+    assert(!state.notice, "Pausing should not resurrect the recovered error");
+    layer.remove();
+    movie.parentElement.style.removeProperty("display");
+
+    document.querySelector("output").textContent = "PASS";
+  } finally {
+    player.close();
+  }
+})().catch(error => {
+  document.querySelector("output").textContent = "FAIL: " + error.message;
+  throw error;
+});
+</script>

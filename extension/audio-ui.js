@@ -16,7 +16,6 @@
       ["bass", "treble", "balance"].map((name) => [name, find("#audio-" + name)]),
     );
     const effects = new globalThis.YouGUIEffects((notice) => {
-      effectStatus.hidden = !notice;
       effectStatus.textContent = notice;
     });
 
@@ -24,33 +23,39 @@
     let latest;
     let edited = false;
 
+    function setRouteStatus(message) {
+      if (routeStatus.textContent !== message) routeStatus.textContent = message;
+    }
+
     function renderOutputs(state) {
       latest = state;
       output.disabled = !state.ok;
       if (!state.ok) {
-        routeStatus.textContent = state.error || "Не удалось прочитать аудиовыходы.";
+        setRouteStatus(state.error || "Не удалось получить список аудиовыходов");
         return;
       }
 
       const devices = state.sinks || [];
       const selected = state.selected || "";
+      const missingSelection = selected && !devices.some((device) => device.name === selected);
       const signature = JSON.stringify([devices, state.defaultSink, selected]);
       if (output.dataset.devices !== signature) {
         output.dataset.devices = signature;
         const systemName = devices.find((device) => device.name === state.defaultSink)?.label;
         const options = [new Option(systemName ? "Системный · " + systemName : "Системный выход", "")];
         for (const { name, label } of devices) options.push(new Option(label, name));
-        if (selected && !devices.some((device) => device.name === selected)) {
+        if (missingSelection) {
           options.push(new Option("Выбранный выход недоступен", selected));
         }
         output.replaceChildren(...options);
-        output.value = selected;
       }
+      if (output.value !== selected) output.value = selected;
 
       const active = (state.active || []).map((name) => devices.find((device) => device.name === name)?.label || name);
-      const playback = active.length ? "Сейчас играет через " + active.join(", ") + "." : "";
-      routeStatus.textContent = [state.error, playback].filter(Boolean).join(" ") ||
-        (devices.length ? "Выход подключится при воспроизведении." : "Аудиовыходы не найдены.");
+      const issue = state.error || (missingSelection ? "Выбранный аудиовыход недоступен." : "");
+      const route = active.length ? "Звук направлен на " + active.join(", ") : "";
+      setRouteStatus([issue, route].filter(Boolean).join(" ") ||
+        (devices.length ? "Ожидание воспроизведения" : "Аудиовыходы не найдены"));
     }
 
     function send(message) {
@@ -74,7 +79,7 @@
     }
 
     function refresh() {
-      if (!latest?.ok) routeStatus.textContent = "Проверяю аудиовыходы…";
+      if (!latest?.ok) setRouteStatus("Поиск аудиовыходов…");
       send({ type: "get" });
     }
 
@@ -89,8 +94,9 @@
         const value = input.valueAsNumber;
         values[name] = value;
         const text = rangeText(name, value);
-        const position = (value - Number(input.min)) / (Number(input.max) - Number(input.min));
-        input.style.setProperty("--fill", 100 * position + "%");
+        const position = 100 * (value - Number(input.min)) / (Number(input.max) - Number(input.min));
+        input.style.setProperty("--effect-start", Math.min(50, position) + "%");
+        input.style.setProperty("--effect-end", Math.max(50, position) + "%");
         find("#audio-" + name + "-value").textContent = text;
         input.setAttribute("aria-valuetext", text);
       }
@@ -140,7 +146,7 @@
     });
     dialog.addEventListener("close", () => opener.focus());
     output.addEventListener("change", () => {
-      routeStatus.textContent = "Переключаю аудиовыход…";
+      setRouteStatus("Переключение аудиовыхода…");
       send({ type: "set", device: output.value });
     });
 

@@ -4,10 +4,11 @@
   const FRAME_INTERVAL = 32;
   const QUIET_LEVEL = -82;
   const FULL_LEVEL = -25;
+  const VIOLET = "133, 86, 190";
   const GLOWS = [
-    { from: 40, to: 190, x: 52, y: 223, radius: 223, color: "139, 66, 227", opacity: .63 },
-    { from: 190, to: 2100, x: 86, y: 38, radius: 173, color: "190, 101, 238", opacity: .50 },
-    { from: 2100, to: 12000, x: 348, y: 211, radius: 177, color: "108, 147, 249", opacity: .46 },
+    { from: 40, to: 190, x: 52, y: 223, radius: 223, opacity: .28 },
+    { from: 190, to: 2100, x: 86, y: 38, radius: 173, opacity: .20 },
+    { from: 2100, to: 12000, x: 348, y: 211, radius: 177, opacity: .20 },
   ];
 
   class YouGUISpectrumCanvas {
@@ -24,11 +25,11 @@
       this.drawFrame = (time) => this.tick(time);
       if (!this.context) return;
 
-      this.glows = GLOWS.map(({ x, y, radius, color, opacity }) => {
+      this.glows = GLOWS.map(({ x, y, radius, opacity }) => {
         const gradient = this.context.createRadialGradient(x, y, 0, x, y, radius);
-        gradient.addColorStop(0, `rgba(${color},${opacity})`);
-        gradient.addColorStop(.52, `rgba(${color},${opacity * .43})`);
-        gradient.addColorStop(1, `rgba(${color},0)`);
+        gradient.addColorStop(0, `rgba(${VIOLET},${opacity})`);
+        gradient.addColorStop(.52, `rgba(${VIOLET},${opacity * .43})`);
+        gradient.addColorStop(1, `rgba(${VIOLET},0)`);
         return gradient;
       });
     }

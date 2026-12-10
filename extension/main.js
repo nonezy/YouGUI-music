@@ -37,7 +37,7 @@
   };
 
   function icon(name) {
-    return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + "</svg>";
+    return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + "</svg>";
   }
 
   function button(className, label, name, attributes = "") {
@@ -46,23 +46,23 @@
   }
 
   function effectRange(name, label, max, valueText) {
-    return `<label class="effect-row" for="audio-${name}">
-      <span>${label}</span><output id="audio-${name}-value" for="audio-${name}">${valueText}</output>
+    return `<div class="effect-row">
+      <label for="audio-${name}">${label}</label><span id="audio-${name}-value" class="effect-value" aria-hidden="true">${valueText}</span>
       <input id="audio-${name}" type="range" min="${-max}" max="${max}" step="1" value="0">
-    </label>`;
+    </div>`;
   }
 
   const ui = `
     <div class="shell">
       <header class="topbar">
-        <button class="brand" type="button" title="Полный плеер">
+        <div class="brand">
           <span class="brand-icon">${icon("logo")}</span>
-          <span>YouGUI<span class="brand-suffix">-music</span></span>
-        </button>
+          <span>YouGUI-music</span>
+        </div>
         <form class="search" role="search">
           <button class="search-go" type="submit" aria-label="Найти музыку" title="Найти музыку">${icon("search")}</button>
-          <input type="search" aria-label="Поиск в YouTube Music" placeholder="Трек, исполнитель или альбом" spellcheck="false" autocomplete="off">
-          <kbd aria-hidden="true">Ctrl K</kbd>
+          <input type="search" aria-label="Поиск в YouTube Music" placeholder="Поиск в YouTube Music" spellcheck="false" autocomplete="off">
+          <kbd aria-hidden="true">Ctrl+K</kbd>
         </form>
         <div class="top-actions">
           <a class="icon-button github-button" href="${GITHUB_URL}" target="_blank" rel="noopener" aria-label="GitHub проекта" title="GitHub проекта">${icon("github")}</a>
@@ -96,7 +96,7 @@
               </div>
             </div>
             <div class="track-meta">
-              <h2 class="track-title" dir="auto">Музыка ждёт</h2>
+              <h2 class="track-title" dir="auto">Трек не выбран</h2>
               <p class="track-artist" dir="auto">Найдите трек или откройте медиатеку</p>
               <a class="library-link" href="https://music.youtube.com/library">${icon("library")} Медиатека</a>
             </div>
@@ -122,8 +122,8 @@
                 <input class="volume-range" type="range" aria-label="Громкость" min="0" max="100" step="1" value="100" disabled>
               </div>
             </div>
-            <p class="transport-status" role="status" hidden></p>
           </div>
+          <p class="transport-status" role="status" hidden></p>
         </section>
         <section id="lyrics-panel" class="lyrics panel" aria-labelledby="lyrics-title" hidden>
           <div class="lyrics-head">
@@ -140,12 +140,10 @@
             ${button("icon-button queue-close", "Закрыть очередь", "close")}
           </div>
           <div class="queue-empty">
-            <span class="queue-empty-icon">${icon("queue")}</span>
             <p>Очередь пуста</p>
             <a class="queue-action" href="https://music.youtube.com/">Найти музыку</a>
           </div>
           <div class="queue-scroll" hidden>
-            <span class="queue-selection" aria-hidden="true" hidden></span>
             <ol class="queue-list"></ol>
           </div>
         </aside>
@@ -163,10 +161,10 @@
         <section class="audio-section">
           <label for="audio-output">Аудиовыход</label>
           <div class="output-row">
-            <select id="audio-output" disabled><option value="">Системный выход</option></select>
+            <select id="audio-output" aria-describedby="audio-route-status" disabled><option value="">Системный выход</option></select>
             ${button("icon-button audio-refresh", "Обновить аудиовыходы", "refresh")}
           </div>
-          <p class="audio-route-status" role="status"></p>
+          <p id="audio-route-status" class="audio-route-status" role="status"></p>
         </section>
         <section class="audio-section" aria-labelledby="effects-title">
           <div class="audio-section-head">
@@ -177,7 +175,7 @@
           ${effectRange("treble", "Высокие частоты", 12, "0 дБ")}
           ${effectRange("balance", "Баланс", 100, "По центру")}
           <label class="audio-check"><input id="audio-normalize" type="checkbox"><span>Сглаживание громкости</span></label>
-          <p class="audio-effect-status" role="status" hidden></p>
+          <p class="audio-effect-status" role="status"></p>
         </section>
       </div>
       <footer class="audio-about">
@@ -217,6 +215,7 @@
 
     const host = document.createElement("div");
     host.id = "yougui-music";
+    host.lang = "ru";
     host.toggleAttribute("data-source", source);
     const root = host.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [sheet];
@@ -227,7 +226,6 @@
     const spectrum = globalThis.YouGUISpectrum.mount(root);
     const shell = find(".shell");
     const now = find(".now");
-    const workspace = find(".workspace");
     const topbar = find(".topbar");
     const search = find(".search input");
     const playerHeading = find(".track-title");
@@ -248,7 +246,6 @@
     const repeat = find(".repeat");
     const queueList = find(".queue-list");
     const queueScroll = find(".queue-scroll");
-    const queueSelection = find(".queue-selection");
     const queueEmpty = find(".queue-empty");
     const queueToggle = find(".queue-toggle");
     const queueClose = find(".queue-close");
@@ -265,16 +262,11 @@
     const status = find(".transport-status");
     const wide = matchMedia("(min-width: 1120px) and (aspect-ratio >= 4/3)");
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-    const miniElements = [cover, playerHeading, artist, play, miniButton];
+    const miniElements = [cover, playerHeading, artist, play];
     const fullDetails = [lyricsPanel, queuePanel, find(".progress")];
     const fullControls = root.querySelectorAll(
       ".now-head, .library-link, .secondary-controls, .skip-back, .skip-forward, .volume, .transport-status",
     );
-    const miniTiming = {
-      duration: 500,
-      easing: "cubic-bezier(.22, .76, .23, 1)",
-      fill: "both",
-    };
     let queueOpen = wide.matches;
     let mini = false;
     let miniMotion;
@@ -396,7 +388,7 @@
       renderedLyrics = lyrics;
       const available = Boolean(lyrics?.text.trim());
       if (!available && (lyricsPanel.contains(root.activeElement) || root.activeElement === lyricsJump)) {
-        (play.disabled ? find(".brand") : play).focus({ preventScroll: true });
+        (play.disabled ? search : play).focus({ preventScroll: true });
       }
       setText(lyricsText, available ? lyrics.text : "");
       setText(lyricsSource, available ? lyrics.source || "" : "");
@@ -466,10 +458,7 @@
       });
       queueList.replaceChildren(fragment);
       const current = queueList.querySelector('[aria-current="true"]');
-      queueSelection.hidden = !current;
       if (current) {
-        queueSelection.style.transform = "translateY(" + current.offsetTop + "px)";
-        queueSelection.style.blockSize = current.offsetHeight + "px";
         if (!previousCurrent || previousVisible) {
           const top = current.offsetTop;
           const bottom = top + current.offsetHeight;
@@ -499,7 +488,7 @@
       updateSpectrum();
       if (source) return;
 
-      const title = state.title || "Музыка ждёт";
+      const title = state.title || "Трек не выбран";
       const byline = state.artist || (state.title ? "" : "Найдите трек или откройте медиатеку");
       setText(playerHeading, title);
       playerHeading.title = title;
@@ -514,21 +503,23 @@
       previous.disabled = !state.canPrevious;
       next.disabled = !state.canNext;
       paintButton(play, state.paused ? "play" : "pause", state.paused ? "Воспроизвести" : "Пауза");
-      seek.disabled = !state.available || !state.seekable || !state.duration;
+      const length = state.available ? state.duration : undefined;
+      const position = state.available ? state.position || 0 : 0;
+      seek.disabled = !state.seekable || !length;
       if (!seeking && !seekDelay) {
-        seek.max = Math.ceil(state.duration) || 1;
-        seek.value = state.position || 0;
+        seek.max = Math.ceil(length) || 1;
+        seek.value = position;
         fill(seek);
-        setText(elapsed, time(state.position || 0));
+        setText(elapsed, time(position));
       }
-      seek.setAttribute("aria-valuetext", elapsed.textContent + " / " + time(state.duration));
-      setText(duration, time(state.duration));
+      seek.setAttribute("aria-valuetext", elapsed.textContent + " / " + time(length));
+      setText(duration, time(length));
 
       volume.disabled = !state.available;
       volumeButton.disabled = !state.available;
       const muted = state.muted || state.volume === 0;
       if (!volumeDelay) {
-        volume.value = muted ? 0 : state.volume ?? 100;
+        volume.value = !state.available || muted ? 0 : state.volume ?? 100;
         fill(volume);
       }
       if (state.volume > 0 && !state.muted) previousVolume = state.volume;
@@ -538,9 +529,10 @@
       shuffle.hidden = !state.available || state.shuffle == null;
       shuffle.setAttribute("aria-pressed", String(Boolean(state.shuffle)));
       repeat.hidden = !state.available || state.repeat == null;
-      repeat.setAttribute("aria-pressed", String(state.repeat === "all" || state.repeat === "one"));
-      setLabel(repeat, state.repeat === "one" ? "Повтор трека" : "Повтор");
+      repeat.setAttribute("aria-pressed", String(Boolean(state.repeat && state.repeat !== "none")));
+      setLabel(repeat, state.repeatLabel || (state.repeat === "one" ? "Повтор трека" : "Повтор"));
       const notice = state.notice || (state.buffering ? "Загрузка…" : "");
+      status.toggleAttribute("data-error", state.hasPlaybackError);
       if (lastCondition !== notice) {
         lastCondition = notice;
         status.hidden = !notice;
@@ -556,8 +548,8 @@
       queueToggle.setAttribute("aria-expanded", String(open));
       const modal = open && !wide.matches;
       if (modal) setMenu(false, false);
-      find(".topbar").inert = modal;
-      find(".now").inert = modal;
+      topbar.inert = modal;
+      now.inert = modal;
       lyricsPanel.inert = modal;
       if (modal) {
         queuePanel.setAttribute("role", "dialog");
@@ -576,10 +568,10 @@
       if (element !== playerHeading && element !== artist) return { box };
       const range = document.createRange();
       range.selectNodeContents(element);
-      return { box, text: range.getBoundingClientRect() };
+      return { box, text: range.getClientRects()[0] };
     }
 
-    function flip(element, from, to, artworkPath) {
+    function flip(element, from, to, timing, artworkPath) {
       const useText = from.text?.height && to.text?.height;
       const first = useText ? from.text : from.box;
       const last = useText ? to.text : to.box;
@@ -608,7 +600,7 @@
         }
       }
       frames.push({ transform: "none", offset: 1 });
-      return element.animate(frames, miniTiming);
+      return element.animate(frames, timing);
     }
 
     function positionVisual(element, bounds) {
@@ -666,6 +658,8 @@
       const leaving = animated && value ? captureLeavingPanels() : [];
 
       stopMiniMotion();
+      const timing = { duration: value ? 320 : 380, easing: "cubic-bezier(.22, .76, .23, 1)", fill: "both" };
+      if (animated) host.style.setProperty("--mini-travel-duration", timing.duration + "ms");
       host.toggleAttribute("data-mini-motion", animated);
       mini = value;
       host.toggleAttribute("data-mini", value);
@@ -676,11 +670,6 @@
       player.setLyricsEnabled(!source && !mini);
       if (!value && state) update(player.snapshot());
       else updateSpectrum();
-      if (!value) {
-        for (const element of [topbar, workspace]) {
-          element.getAnimations().find((animation) => animation.animationName === "widen-player")?.cancel();
-        }
-      }
       if (!animated) return;
 
       const toSurface = (value ? shell : now).getBoundingClientRect();
@@ -692,8 +681,11 @@
       shell.before(surface);
       const artworkPath = { start: from[0].box, end: to[0].box, collapsing: value };
       const animations = [
-        flip(surface, { box: fromSurface }, { box: toSurface }),
-        ...miniElements.map((element, index) => flip(element, from[index], to[index], artworkPath)),
+        flip(surface, { box: fromSurface }, { box: toSurface }, timing),
+        ...miniElements.map((element, index) => flip(element, from[index], to[index], timing, artworkPath)),
+        miniButton.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 150, delay: value ? 70 : 110, easing: "ease-out", fill: "both",
+        }),
       ].filter(Boolean);
 
       for (const { copy, opacity, scrollTop } of leaving) {
@@ -710,7 +702,7 @@
             { opacity: 0, visibility: "hidden" },
             { opacity: 0, visibility: "hidden", offset: .62 },
             { opacity: 1, visibility: "visible" },
-          ], { duration: miniTiming.duration, fill: "both" }));
+          ], { duration: timing.duration, fill: "both" }));
         }
       }
 
@@ -823,14 +815,13 @@
       event.preventDefault();
       openSearch(search.value.trim());
     });
-    bind(".brand", "click", () => setMini(false));
     bind(".original-button", "click", () => {
       setSource(true);
       find(".return-button").focus();
     });
     bind(".return-button", "click", () => {
       setSource(false);
-      const focus = sourceFocus?.getClientRects().length ? sourceFocus : mini ? miniButton : find(".brand");
+      const focus = sourceFocus?.getClientRects().length ? sourceFocus : mini ? miniButton : search;
       focus.focus({ preventScroll: true });
     });
     bind(".library-link", "click", openLibrary);

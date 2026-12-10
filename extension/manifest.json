@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouGUI-music",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Оформление Violet для официального веб-плеера YouTube Music.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0U2dmasbLmqqQiw5pY9AUSgDZXjAo80GVUY5dtFiK9knbKtYLNCGgdVUs8n3ml7tvbsV9sOMx2B14jK4mZMxLga5A5pVWtjqSMR10s3wQlOa++76O10Upj39pYaZqkcXsyMfkP/nNA9Rf27pwo5nXSQAr6Z026vsbChxMwKoU9/npGIGSN6x8mFG38WQJkCGlrudb0Hq/lZV+KLBql6IocDo0RGp9WvZMT2YkdMMfJu9QfLVVmJd0pnXNME6IH6GJkfRJVRfqhwCjn7nImCTDy/eo7hBOttIDZk93osSa6qNwf0SXWbOq0WUurtZBQKpktv7HDWTfEQBBjfx8aJw5QIDAQAB",
   "permissions": ["nativeMessaging", "storage"],

@@ -1,17 +1,19 @@
 (() => {
   "use strict";
 
-  const BAR = "ytmusic-player-bar";
+  const BAR = "ytmusic-player-bar, ytmusic-miniplayer";
+  const PANELS = BAR + ", ytmusic-player-page ytmusic-player-controls";
+  const TITLE = ".content-info-wrapper .title, .ytmusicTrackInfoTitle";
   const PLAYER = "ytmusic-player #movie_player";
   const QUEUE = "ytmusic-player-queue";
   const QUEUE_ROW = "ytmusic-player-queue-item";
-  const PLAY = "#play-pause-button, .play-pause-button";
-  const PREVIOUS = ".previous-button";
-  const NEXT = ".next-button";
-  const REPEAT = ".repeat";
-  const SHUFFLE = ".shuffle";
-  const VOLUME = "#volume-slider, #expand-volume-slider";
-  const PROGRESS = "#progress-bar";
+  const PLAY = "#play-pause-button, .play-pause-button, .ytmusicPlayerControlsPlayPauseButton button, .ytMusicSmallViewportMiniplayerPlayPauseButton button";
+  const PREVIOUS = ".previous-button, .ytmusicPlayerControlsPreviousButton button";
+  const NEXT = ".next-button, .ytmusicPlayerControlsNextButton button, .ytMusicSmallViewportMiniplayerNextButton button";
+  const REPEAT = ".repeat, .ytmusicPlayerControlsRepeatButton button";
+  const SHUFFLE = ".shuffle, .ytmusicPlayerControlsShuffleButton button";
+  const VOLUME = "#volume-slider, #expand-volume-slider, .ytMusicMiniPlayerVolumePopup input[type=range]";
+  const PROGRESS = "#progress-bar, input.ytMusicMiniPlayerProgressBar";
   const COVER = "ytmusic-player-page .background-thumbnail img";
 
   const MEDIA_EVENTS = [
@@ -23,6 +25,15 @@
   function text(parent, selector) {
     const element = parent?.querySelector(selector);
     return (element?.textContent || element?.getAttribute("title") || "").trim();
+  }
+
+  function errorPartShown(element, player) {
+    // Violet can cover a collapsed native player. Only hiding inside the player
+    // tells us that YouTube dismissed this alert.
+    for (let node = element; node && node !== player; node = node.parentElement) {
+      if (node.hidden || node.getAttribute("aria-hidden") === "true" || getComputedStyle(node).display === "none") return false;
+    }
+    return getComputedStyle(element).visibility === "visible" || getComputedStyle(player).visibility !== "visible";
   }
 
   function artwork(parent, selector) {
@@ -69,8 +80,26 @@
     return null;
   }
 
+  function sliderValue(slider) {
+    return slider instanceof HTMLInputElement ? slider.valueAsNumber : numberAttribute(slider, "value");
+  }
+
+  function repeatMode(button) {
+    const mode = button?.closest(BAR).getAttribute("repeat-mode")?.toLowerCase();
+    if (["none", "all", "one"].includes(mode)) return mode;
+    const pressed = button?.getAttribute("aria-pressed");
+    if (pressed === "true") return "on";
+    if (pressed === "false") return "none";
+    return undefined;
+  }
+
   function changeSlider(slider, value) {
     if (isDisabled(slider)) return false;
+    if (slider instanceof HTMLInputElement) {
+      slider.value = String(value);
+      slider.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      return true;
+    }
     // Setting the reflected attribute also works from the extension's isolated world.
     slider.setAttribute("value", String(value));
     slider.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
@@ -91,7 +120,7 @@
   class YouGUIPlayer {
     constructor(onState) {
       this.onState = onState;
-      this.bar = null;
+      this.panels = [];
       this.player = null;
       this.cover = null;
       this.queue = null;
@@ -106,20 +135,32 @@
       this.events = new AbortController();
       this.refresh = () => this.schedule();
 
-      this.barObserver = new MutationObserver(this.refresh);
-      this.playerObserver = new MutationObserver(this.refresh);
+      this.panelObserver = new MutationObserver(this.refresh);
+      this.playerObserver = new MutationObserver((changes) => {
+        // Ignore animation and control mutations while there is no error layer.
+        if (changes.some(({ target }) => target === this.player) || this.lastState?.hasPlaybackError ||
+            this.recoveredError || this.player?.querySelector(".ytp-error")) this.schedule();
+      });
       this.coverObserver = new MutationObserver(this.refresh);
       this.queueObserver = new MutationObserver(() => {
         this.queueDirty = true;
         this.schedule();
       });
-      this.discoveryObserver = new MutationObserver(this.refresh);
+      this.discoveryObserver = new MutationObserver((records) => {
+        if (!this.player?.isConnected || !this.panels.length || this.panels.some((bar) => !bar.isConnected) ||
+            records.some((record) => Array.from(record.addedNodes).some((node) =>
+              node.nodeType === Node.ELEMENT_NODE && (node.matches(PANELS) || node.querySelector(PANELS))))) {
+          this.schedule();
+        }
+      });
+      this.discoveryObserver.observe(document, { childList: true, subtree: true });
 
       const options = { capture: true, signal: this.events.signal };
       for (const event of MEDIA_EVENTS) {
         document.addEventListener(event, (message) => {
           const media = message.target;
           if (!(media instanceof HTMLMediaElement) || !media.closest(PLAYER)) return;
+          if (event === "loadstart" || event === "error") this.recoveredError = null;
           if (event === "timeupdate" && Math.floor(media.currentTime) === this.lastState?.position) return;
           this.schedule();
         }, options);
@@ -130,17 +171,19 @@
     }
 
     bindRoots() {
-      const bar = document.querySelector(BAR);
+      // The player page may prepend a second copy with its progress control disabled.
+      const panels = Array.from(document.querySelectorAll(PANELS)).sort((a, b) =>
+        Number(a.hasAttribute("disable-progress-bar")) - Number(b.hasAttribute("disable-progress-bar")));
       const player = document.querySelector(PLAYER);
       const cover = document.querySelector(COVER);
       const queue = document.querySelector(QUEUE);
 
-      if (bar !== this.bar) {
-        this.bar = bar;
-        this.barObserver.disconnect();
-        if (bar) {
-          this.barObserver.observe(bar, {
-            attributeFilter: ["active", "aria-disabled", "disabled", "hidden", "inert", "repeat-mode", "shuffle-on", "src", "value"],
+      if (panels.length !== this.panels.length || panels.some((panel, i) => panel !== this.panels[i])) {
+        this.panels = panels;
+        this.panelObserver.disconnect();
+        for (const panel of panels) {
+          this.panelObserver.observe(panel, {
+            attributeFilter: ["active", "aria-pressed", "aria-label", "aria-disabled", "disabled", "hidden", "inert", "repeat-mode", "shuffle-on", "src", "value"],
             childList: true,
             characterData: true,
             subtree: true,
@@ -150,7 +193,11 @@
       if (player !== this.player) {
         this.player = player;
         this.playerObserver.disconnect();
-        if (player) this.playerObserver.observe(player, { attributeFilter: ["class"], childList: true });
+        this.recoveredError = null;
+        if (player) this.playerObserver.observe(player, {
+          attributeFilter: ["class", "style", "hidden", "aria-hidden"],
+          childList: true, characterData: true, subtree: true,
+        });
       }
       if (cover !== this.cover) {
         this.cover = cover;
@@ -170,13 +217,25 @@
           });
         }
       }
+    }
 
-      // Initial rendering is asynchronous. After discovery, track scoped changes only.
-      if (!bar || !player) {
-        this.discoveryObserver.observe(document, { childList: true, subtree: true });
-      } else {
-        this.discoveryObserver.disconnect();
+    panelControl(selector) {
+      let collapsed = null;
+      const slider = selector === PROGRESS || selector === VOLUME;
+      for (const panel of this.panels) {
+        if (isDisabled(panel)) continue;
+        // Mobile YouTube Music can delegate seeking to its expanded transport.
+        if (selector !== PROGRESS && !panel.matches(BAR)) continue;
+        for (const element of panel.querySelectorAll(selector)) {
+          const target = slider ? element : element.querySelector("button") || element;
+          if (isDisabled(target)) continue;
+          if (target.checkVisibility({ visibilityProperty: true })) return target;
+          // Responsive controls and the volume popup can be collapsed by CSS
+          // while their native handlers still work. Prefer a rendered copy.
+          collapsed ??= target;
+        }
       }
+      return collapsed;
     }
 
     schedule() {
@@ -244,53 +303,86 @@
       return this.player?.querySelector("video.html5-main-video") ?? null;
     }
 
+    playbackError(media) {
+      const player = this.player;
+      const fallback = "Ошибка воспроизведения в YouTube Music";
+      let layer = player?.querySelector(".ytp-error");
+      if (layer && !errorPartShown(layer, player)) layer = null;
+      let message = "";
+      if (layer || player?.classList.contains("ytp-error")) {
+        layer ??= player;
+        const parts = [...layer.querySelectorAll(".ytp-error-content-wrap-reason, .ytp-error-content-wrap-subreason")];
+        if (parts.length) {
+          message = parts.filter((part) => errorPartShown(part, player)).map((part) => part.innerText.trim()).join(" ");
+        } else if (layer !== player) {
+          message = layer.innerText;
+        }
+        message = message.replace(/\s+/gu, " ").trim();
+      }
+
+      if (media?.error) return message || fallback;
+      if (!message && player?.classList.contains("ytp-error")) message = fallback;
+      if (!message) {
+        this.recoveredError = null;
+        return "";
+      }
+      // YouTube sometimes keeps the old alert in the DOM after playback starts.
+      if (media && !media.paused && media.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+        this.recoveredError = { layer, message };
+      }
+      if (this.recoveredError?.layer === layer && this.recoveredError.message === message) return "";
+      this.recoveredError = null;
+      return message;
+    }
+
     snapshot() {
       this.bindRoots();
       const media = this.media;
-      const slider = this.bar?.querySelector(PROGRESS);
-      const volumeSlider = this.bar?.querySelector(VOLUME);
-      const title = text(this.bar, ".content-info-wrapper .title");
-      const thumbnail = artwork(this.bar, "img.image");
+      const slider = this.panelControl(PROGRESS);
+      const volumeSlider = this.panelControl(VOLUME);
+      const bar = this.panels.find((panel) => panel.matches(BAR) && !isDisabled(panel) && text(panel, TITLE));
+      const title = text(bar, TITLE);
+      const thumbnail = artwork(bar, "img.image, .ytmusicTrackInfoThumbnailWrapper img");
       const duration = Number.isFinite(media?.duration) && !this.ad ? media.duration : null;
-      const available = Boolean(title && !isDisabled(this.bar));
-      const repeatMode = this.bar?.getAttribute("repeat-mode")?.toLowerCase();
-      const nativeSpinner = this.bar?.querySelector(".spinner-container:not([hidden]) #buffering-spinner[active]");
+      const available = Boolean(title);
+      const repeatButton = this.panelControl(REPEAT);
+      const shuffleButton = this.panelControl(SHUFFLE);
+      const nativeSpinner = bar?.querySelector(".spinner-container:not([hidden]) #buffering-spinner[active]");
 
-      let notice = "";
-      if (this.ad) {
-        notice = "Реклама YouTube Music";
-      } else if (media?.error || this.player?.classList.contains("ytp-error")) {
-        notice = "Ошибка воспроизведения в YouTube Music";
-      }
+      const playbackError = this.ad ? "" : this.playbackError(media);
 
       return {
         title,
-        artist: text(this.bar, ".content-info-wrapper .byline").split(/\s+[•·]\s+/u)[0],
+        artist: text(bar, ".content-info-wrapper .byline, .ytmusicTrackInfoBylineItem").split(/\s+[•·]\s+/u)[0],
         artwork: trackArtwork(thumbnail, this.cover),
         thumbnail,
         position: this.ad ? numberAttribute(slider, "aria-valuenow") || 0 : Math.floor(media?.currentTime || 0),
         duration,
-        seekable: Boolean(duration && media?.seekable.length && !isDisabled(slider)),
+        seekable: this.canSeek(slider),
         paused: media?.paused ?? true,
         buffering: Boolean(!this.ad && available && (nativeSpinner || (media && !media.paused && media.readyState < 3))),
-        volume: numberAttribute(volumeSlider, "value") ?? Math.round((media?.volume ?? 1) * 100),
+        volume: sliderValue(volumeSlider) ?? Math.round((media?.volume ?? 1) * 100),
         muted: media?.muted ?? false,
-        canToggle: available && Boolean(control(this.bar, PLAY)),
-        canPrevious: available && !this.ad && Boolean(control(this.bar, PREVIOUS)),
-        canNext: available && !this.ad && Boolean(control(this.bar, NEXT)),
+        canToggle: available && Boolean(this.panelControl(PLAY)),
+        canPrevious: available && !this.ad && Boolean(this.panelControl(PREVIOUS)),
+        canNext: available && !this.ad && Boolean(this.panelControl(NEXT)),
         queue: this.readQueue(),
         lyrics: this.readLyrics(available ? title : ""),
         available,
-        repeat: control(this.bar, REPEAT) && ["none", "all", "one"].includes(repeatMode) ? repeatMode : undefined,
-        shuffle: control(this.bar, SHUFFLE) ? this.bar.hasAttribute("shuffle-on") : undefined,
+        repeat: repeatMode(repeatButton),
+        repeatLabel: repeatButton?.closest("ytmusic-miniplayer") ? repeatButton.getAttribute("aria-label") : null,
+        shuffle: shuffleButton ? shuffleButton.getAttribute("aria-pressed") === "true" ||
+          shuffleButton.closest(BAR).hasAttribute("shuffle-on") : undefined,
         signedIn: signedIn(),
-        notice,
+        hasPlaybackError: Boolean(playbackError),
+        notice: this.ad ? "Реклама YouTube Music" : playbackError,
       };
     }
 
     clickControl(selector, allowAd = false) {
+      this.bindRoots();
       if (this.ad && !allowAd) return false;
-      const button = control(this.bar, selector);
+      const button = this.panelControl(selector);
       if (!button) return false;
       button.click();
       return true;
@@ -308,15 +400,30 @@
       return this.clickControl(NEXT);
     }
 
+    canSeek(slider) {
+      const media = this.media;
+      return Boolean(slider && !this.ad && Number.isFinite(media?.duration) && media.duration > 0 && media.seekable.length);
+    }
+
     seek(seconds) {
-      const state = this.snapshot();
-      if (!Number.isFinite(seconds) || !state.seekable) return false;
-      return changeSlider(this.bar.querySelector(PROGRESS), Math.max(0, Math.min(state.duration, seconds)));
+      this.bindRoots();
+      const slider = this.panelControl(PROGRESS);
+      if (!Number.isFinite(seconds) || !this.canSeek(slider)) return false;
+      return changeSlider(slider, Math.max(0, Math.min(this.media.duration, seconds)));
     }
 
     setVolume(percent) {
       if (!Number.isFinite(percent)) return false;
-      return changeSlider(this.bar?.querySelector(VOLUME), Math.max(0, Math.min(100, Math.round(percent))));
+      this.bindRoots();
+      const value = Math.max(0, Math.min(100, Math.round(percent)));
+      const slider = this.panelControl(VOLUME);
+      if (slider) return changeSlider(slider, value);
+      // The compact miniplayer omits the native volume control.
+      const media = this.media;
+      if (!media || !this.panels.some((bar) => bar.querySelector(".ytMusicSmallViewportMiniplayerHost"))) return false;
+      media.volume = value / 100;
+      media.muted = value === 0;
+      return true;
     }
 
     selectQueue(index) {
@@ -342,7 +449,7 @@
     close() {
       this.closed = true;
       this.events.abort();
-      this.barObserver.disconnect();
+      this.panelObserver.disconnect();
       this.playerObserver.disconnect();
       this.coverObserver.disconnect();
       this.queueObserver.disconnect();
