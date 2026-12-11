@@ -12,6 +12,13 @@
     getManifest: () => ({ version: "test" }),
     getURL: (path) => new URL("../extension/" + path, location).href,
   };
+  const themeKey = "yougui-music.theme";
+  const initialTheme = new URLSearchParams(location.search).get("theme");
+  const savedSettings = { [themeKey]: initialTheme };
+  globalThis.chrome.storage = { local: {
+    get: async (key) => ({ [key]: savedSettings[key] }),
+    set: async (values) => { Object.assign(savedSettings, values); },
+  } };
   globalThis.YouGUIAudio = { mount() {} };
   globalThis.YouGUISpectrum = { mount: () => () => {} };
 </script>
@@ -127,6 +134,37 @@
     await tick(3);
     await tick(4);
     assert(mobileRequests === 2, "Untimed mobile response is cached across playback updates");
+    const lyricsToggle = find(".lyrics-toggle");
+    const lyricsPanel = find(".lyrics");
+    assert(lyricsToggle?.getAttribute("aria-expanded") === "true", "Available lyrics open automatically");
+    lyricsToggle.click();
+    assert(lyricsPanel.hidden && lyricsPanel.inert, "Closing lyrics disables access to the panel");
+    await tick(5);
+    assert(lyricsPanel.hidden && lyricsToggle.getAttribute("aria-expanded") === "false",
+      "Playback updates respect manual closure");
+    lyricsToggle.click();
+    assert(!lyricsPanel.hidden && !lyricsPanel.inert, "Lyrics reopen from the dedicated control");
+    assert(find(".lyrics-text").textContent === "Untimed lyrics", "Toggling preserves lyrics content");
+
+    const queueToggle = find(".queue-toggle");
+    if (queueToggle.getAttribute("aria-expanded") === "false") queueToggle.click();
+    assert(find(".queue-close").offsetHeight > 0 && !find(".queue").inert, "Opened queue renders accessible controls");
+    find(".queue-close").click();
+    assert(find(".queue").inert && root.activeElement === queueToggle, "Closing the queue restores focus");
+
+    const theme = find(".theme-select");
+    const expectedTheme = initialTheme === "violet" ? "violet" : "classic";
+    assert(theme?.value === expectedTheme && root.host.dataset.theme === expectedTheme,
+      "The player restores the selected theme on load");
+    theme.value = "violet";
+    theme.dispatchEvent(new Event("change"));
+    assert(root.host.dataset.theme === "violet", "Violet is a separate selectable theme");
+    assert(savedSettings[themeKey] === "violet", "Theme selection is saved");
+    assert(getComputedStyle(root.host).getPropertyValue("--accent").trim() === "#a855f7", "Violet applies its own palette");
+    theme.value = "classic";
+    theme.dispatchEvent(new Event("change"));
+    assert(getComputedStyle(root.host).getPropertyValue("--accent").trim() === "#c191f5", "Switching back restores the original palette");
+
     document.querySelector("output").textContent = "PASS";
   })().catch((error) => {
     document.querySelector("output").textContent = "FAIL: " + error.message;

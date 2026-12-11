@@ -2,6 +2,7 @@
   "use strict";
 
   const VIEW_KEY = "yougui-music.source";
+  const THEME_KEY = "yougui-music.theme";
   const GITHUB_URL = "https://github.com/nonezy/YouGUI-music";
   const VERSION = chrome.runtime.getManifest().version;
   const startInSource = new URLSearchParams(location.search).get("yougui") === "official";
@@ -66,14 +67,21 @@
         </form>
         <div class="top-actions">
           <a class="icon-button github-button" href="${GITHUB_URL}" target="_blank" rel="noopener" aria-label="GitHub проекта" title="GitHub проекта">${icon("github")}</a>
-          ${button("icon-button account-button", "Аккаунт и история", "account", 'aria-expanded="false" aria-controls="account-menu"')}
+          ${button("icon-button account-button", "Аккаунт и настройки", "account", 'aria-expanded="false" aria-controls="account-menu"')}
           ${button("icon-button audio-button", "Настройки звука", "audio", 'aria-haspopup="dialog"')}
           ${button("icon-button mini-button", "Мини-плеер", "mini", 'aria-pressed="false"')}
+          ${button("icon-button lyrics-toggle", "Текст песни", "lyrics", 'aria-controls="lyrics-panel" aria-expanded="false" disabled')}
           ${button("icon-button queue-toggle", "Очередь", "queue", 'aria-controls="queue-panel" aria-expanded="false"')}
           <div id="account-menu" class="account-menu panel" hidden>
             <button class="open-account" type="button">${icon("account")} Войти / аккаунт</button>
             <a href="https://music.youtube.com/history?yougui=official" target="_blank" rel="noopener">${icon("history")} История прослушиваний</a>
             <a href="https://myactivity.google.com/activitycontrols/youtube" target="_blank" rel="noopener">${icon("external")} Настройки истории</a>
+            <label class="theme-setting" for="player-theme">Оформление
+              <select id="player-theme" class="theme-select">
+                <option value="classic">Классическое</option>
+                <option value="violet">Violet · Liquid Glass</option>
+              </select>
+            </label>
           </div>
         </div>
       </header>
@@ -125,34 +133,39 @@
           </div>
           <p class="transport-status" role="status" hidden></p>
         </section>
-        <section id="lyrics-panel" class="lyrics panel" aria-labelledby="lyrics-title" hidden>
-          <div class="lyrics-head">
-            <h2 id="lyrics-title">Текст песни</h2>
-            <div class="lyrics-modes" role="group" aria-labelledby="lyrics-title">
-              <button class="lyrics-full" type="button" aria-pressed="true">Весь текст</button>
-              <button class="lyrics-timed" type="button" aria-pressed="false" disabled>В такт</button>
+        <div class="panel-slot lyrics-slot">
+          <section id="lyrics-panel" class="lyrics panel" aria-labelledby="lyrics-title" hidden inert>
+            <div class="lyrics-head">
+              <h2 id="lyrics-title">Текст песни</h2>
+              <div class="lyrics-modes" role="group" aria-labelledby="lyrics-title">
+                <button class="lyrics-full" type="button" aria-pressed="true">Весь текст</button>
+                <button class="lyrics-timed" type="button" aria-pressed="false" disabled>В такт</button>
+              </div>
             </div>
-          </div>
-          <div class="lyrics-scroll" tabindex="0">
-            <p class="lyrics-text" dir="auto"></p>
-            <p class="lyrics-source" dir="auto" hidden></p>
-          </div>
-          <div class="lyrics-sync" hidden></div>
-        </section>
-        <aside id="queue-panel" class="queue panel" aria-labelledby="queue-title">
-          <div class="queue-head">
-            <h2 id="queue-title">Очередь</h2>
-            ${button("icon-button queue-shuffle", "Перемешать", "shuffle", "hidden")}
-            ${button("icon-button queue-close", "Закрыть очередь", "close")}
-          </div>
-          <div class="queue-empty">
-            <p>Очередь пуста</p>
-            <a class="queue-action" href="https://music.youtube.com/">Найти музыку</a>
-          </div>
-          <div class="queue-scroll" hidden>
-            <ol class="queue-list"></ol>
-          </div>
-        </aside>
+            <div class="lyrics-scroll" tabindex="0">
+              <p class="lyrics-text" dir="auto"></p>
+              <p class="lyrics-source" dir="auto" hidden></p>
+            </div>
+            <div class="lyrics-sync" hidden></div>
+          </section>
+        </div>
+        <div class="queue-backdrop" aria-hidden="true"></div>
+        <div class="panel-slot queue-slot">
+          <aside id="queue-panel" class="queue panel" aria-labelledby="queue-title" inert>
+            <div class="queue-head">
+              <h2 id="queue-title">Очередь</h2>
+              ${button("icon-button queue-shuffle", "Перемешать", "shuffle", "hidden")}
+              ${button("icon-button queue-close", "Закрыть очередь", "close")}
+            </div>
+            <div class="queue-empty">
+              <p>Очередь пуста</p>
+              <a class="queue-action" href="https://music.youtube.com/">Найти музыку</a>
+            </div>
+            <div class="queue-scroll" hidden>
+              <ol class="queue-list"></ol>
+            </div>
+          </aside>
+        </div>
       </main>
     </div>
     <div class="return-dock" inert>
@@ -214,7 +227,12 @@
     const original = await readyForApp();
     if (!original) return;
 
-    const css = await fetch(chrome.runtime.getURL("violet.css"));
+    const storage = chrome.storage?.local;
+    const [css, saved] = await Promise.all([
+      fetch(chrome.runtime.getURL("violet.css")),
+      storage?.get(THEME_KEY).catch(() => undefined),
+    ]);
+    const theme = saved?.[THEME_KEY] === "violet" ? "violet" : "classic";
     if (!css.ok) throw new Error("Не удалось загрузить оформление.");
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(await css.text());
@@ -222,6 +240,7 @@
     const host = document.createElement("div");
     host.id = "yougui-music";
     host.lang = "ru";
+    host.dataset.theme = theme;
     host.toggleAttribute("data-source", source);
     const root = host.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [sheet];
@@ -259,12 +278,15 @@
     const miniButton = find(".mini-button");
     const accountMenu = find(".account-menu");
     const account = find(".account-button");
+    const themeSelect = find(".theme-select");
+    themeSelect.value = theme;
     const queuePanel = find(".queue");
     const lyricsPanel = find(".lyrics");
     const lyricsScroll = find(".lyrics-scroll");
     const lyricsText = find(".lyrics-text");
     const lyricsSource = find(".lyrics-source");
     const lyricsJump = find(".lyrics-jump");
+    const lyricsToggle = find(".lyrics-toggle");
     const lyricsFullButton = find(".lyrics-full");
     const lyricsTimedButton = find(".lyrics-timed");
     const lyricsSync = find(".lyrics-sync");
@@ -286,6 +308,7 @@
     let artworkRequest;
     let displayedCover;
     let renderedLyrics;
+    let showLyrics = true;
     let timedLyrics = false;
     let lyricLines = [];
     let renderedLyricPhase;
@@ -397,22 +420,33 @@
       if (request === artworkRequest) fadeOutCover();
     }
 
+    function updateLyricsVisibility() {
+      const open = showLyrics && !lyricsToggle.disabled;
+      lyricsToggle.setAttribute("aria-expanded", String(open));
+      lyricsPanel.hidden = !open;
+      lyricsPanel.inert = !open || (queueOpen && !wide.matches);
+      lyricsJump.hidden = !open;
+      host.toggleAttribute("data-lyrics", open);
+    }
+
     function renderLyrics(lyrics) {
       if (lyrics === renderedLyrics) {
-        renderLyricPhase();
+        if (lyrics) renderLyricPhase();
         return;
       }
       renderedLyrics = lyrics;
       const available = Boolean(lyrics?.text.trim());
-      if (!available && (lyricsPanel.contains(root.activeElement) || root.activeElement === lyricsJump)) {
+      if (!available && (lyricsPanel.contains(root.activeElement) ||
+          root.activeElement === lyricsJump || root.activeElement === lyricsToggle)) {
         (play.disabled ? search : play).focus({ preventScroll: true });
       }
-      setText(lyricsText, available ? lyrics.text : "");
-      setText(lyricsSource, available ? lyrics.source || "" : "");
+      lyricsToggle.disabled = !available;
+      updateLyricsVisibility();
+      // Keep the outgoing text during the closing transition.
+      if (!available) return;
+      setText(lyricsText, lyrics.text);
+      setText(lyricsSource, lyrics.source || "");
       lyricsSource.hidden = !lyricsSource.textContent;
-      lyricsPanel.hidden = !available;
-      lyricsJump.hidden = !available;
-      host.toggleAttribute("data-lyrics", available);
       lyricsScroll.scrollTop = 0;
       lyricLines = (lyrics?.cues || []).map(({ text }) => {
         const line = document.createElement("p");
@@ -701,7 +735,8 @@
       if (modal) setMenu(false, false);
       topbar.inert = modal;
       now.inert = modal;
-      lyricsPanel.inert = modal;
+      lyricsPanel.inert = modal || lyricsPanel.hidden;
+      queuePanel.inert = !open;
       if (modal) {
         queuePanel.setAttribute("role", "dialog");
         queuePanel.setAttribute("aria-modal", "true");
@@ -767,11 +802,13 @@
       const panels = [];
       for (const element of fullDetails) {
         const bounds = element.getBoundingClientRect();
-        const { display, opacity, visibility } = getComputedStyle(element);
+        const { opacity, visibility } = getComputedStyle(element.closest(".panel-slot") || element);
+        const { display } = getComputedStyle(element);
         if (!bounds.width || !bounds.height || visibility !== "visible" || Number(opacity) === 0) continue;
 
         const copy = element.cloneNode(true);
         copy.removeAttribute("id");
+        copy.hidden = false;
         copy.querySelectorAll("[id]").forEach((child) => child.removeAttribute("id"));
         copy.classList.add("mini-leaving-panel");
         copy.inert = true;
@@ -849,7 +886,7 @@
       }
       if (!value) {
         for (const detail of [...fullDetails, ...fullControls]) {
-          if (!detail.getClientRects().length) continue;
+          if (detail.inert || !detail.getClientRects().length) continue;
           animations.push(detail.animate([
             { opacity: 0, visibility: "hidden" },
             { opacity: 0, visibility: "hidden", offset: .62 },
@@ -986,6 +1023,13 @@
       timedLyrics = true;
       renderLyricsMode();
     });
+    lyricsToggle.addEventListener("click", () => {
+      if (lyricsPanel.contains(root.activeElement) || root.activeElement === lyricsJump) {
+        lyricsToggle.focus({ preventScroll: true });
+      }
+      showLyrics = !showLyrics;
+      updateLyricsVisibility();
+    });
     lyricsJump.addEventListener("click", () => {
       (lyricsSync.hidden ? lyricsScroll : lyricsTimedButton).focus({ preventScroll: true });
       lyricsPanel.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "instant" : "smooth" });
@@ -997,12 +1041,18 @@
     });
     bind(".account-button", "click", () => setMenu(accountMenu.hidden));
     bind(".open-account", "click", openAccount);
+    themeSelect.addEventListener("change", () => {
+      const selected = themeSelect.value;
+      host.dataset.theme = selected;
+      storage?.set({ [THEME_KEY]: selected }).catch(() => {});
+    });
     bind(".mini-button", "pointerdown", (event) => {
       if (miniMotion && event.isPrimary && event.button === 0) miniButton.setPointerCapture(event.pointerId);
     });
     bind(".mini-button", "click", () => setMini(!mini));
     bind(".queue-toggle", "click", () => setQueue(!queueOpen));
     bind(".queue-close", "click", () => setQueue(false));
+    bind(".queue-backdrop", "click", () => setQueue(false));
     bind(".play", "click", () => player.toggle());
     bind(".skip-back", "click", () => player.previous());
     bind(".skip-forward", "click", () => player.next());

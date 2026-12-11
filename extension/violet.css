@@ -20,6 +20,8 @@
   --stage-width: calc(100% - 2 * var(--gutter));
   --cover-clearance: 320px;
   --fade-time: 180ms;
+  --panel-time: 450ms;
+  --panel-ease: cubic-bezier(.22, .72, .24, 1);
   --ease: var(--fade-time) cubic-bezier(.25, .46, .45, .94);
   position: fixed;
   inset: 0;
@@ -29,6 +31,25 @@
   color-scheme: dark;
   color: var(--ink);
   font: 400 16px/1.45 system-ui, -apple-system, sans-serif;
+}
+
+/* The original palette stays the default. This theme can be selected in the player. */
+:host([data-theme="violet"]) {
+  --backdrop: radial-gradient(ellipse at 82% 16%, #392450 0%, transparent 58%),
+              radial-gradient(ellipse at 15% 92%, #2b1d42 0%, transparent 56%), #100c1c;
+  --panel: #141024;
+  --panel-raised: #231936;
+  --hover: #342449;
+  --pressed: #42285e;
+  --ink: #f3e8ff;
+  --secondary: #dbcaef;
+  --muted: #baa7cd;
+  --border: rgb(180 140 255 / 18%);
+  --border-hover: rgb(192 132 252 / 46%);
+  --accent: #a855f7;
+  --accent-ink: #141024;
+  --focus: #c084fc;
+  --slider-track: #786290;
 }
 
 ::selection {
@@ -78,7 +99,8 @@ button:disabled {
   cursor: default;
 }
 
-button:focus-visible, a:focus-visible, input[type="range"]:focus-visible {
+button:focus-visible, a:focus-visible, input[type="range"]:focus-visible,
+.theme-select:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -243,6 +265,27 @@ kbd {
 
 .account-menu a:hover, .account-menu button:hover {
   background: var(--hover);
+}
+
+.theme-setting {
+  display: grid;
+  gap: 6px;
+  margin-block-start: 4px;
+  padding: 8px;
+  border-block-start: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.theme-select {
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
 }
 
 .account-menu svg {
@@ -494,6 +537,33 @@ kbd {
   gap: var(--panel-gap);
   min-block-size: calc(100% - var(--topbar-size) - 2 * var(--gutter));
   margin-block: var(--gutter);
+}
+
+.panel-slot {
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: clip;
+  opacity: 0;
+  pointer-events: none;
+  transition: padding-inline-start var(--panel-time) var(--panel-ease),
+              opacity calc(var(--panel-time) * .58) ease;
+}
+
+:host([data-lyrics]) .lyrics-slot,
+:host([data-queue-open]) .queue-slot {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0s, calc(var(--panel-time) * .18);
+}
+
+/* Keep the outgoing panel painted inside its shrinking slot. JS makes it inert immediately. */
+.lyrics-slot .lyrics[hidden] {
+  display: grid !important;
+}
+
+.queue-backdrop {
+  display: none;
 }
 
 .panel {
@@ -840,20 +910,10 @@ input.volume-range {
 }
 
 .lyrics, .queue {
+  display: grid;
   min-block-size: 0;
   grid-template-rows: auto minmax(0, 1fr);
-}
-
-.lyrics, .queue {
   background: var(--panel);
-}
-
-.lyrics {
-  display: grid;
-}
-
-.queue {
-  display: none;
 }
 
 .lyrics-scroll, .queue-scroll {
@@ -1204,8 +1264,8 @@ input.volume-range {
 :host([data-mini]) .search,
 :host([data-mini]) .top-actions > :not(.mini-button),
 :host([data-mini]) .now-head,
-:host([data-mini]) .lyrics,
-:host([data-mini]) .queue,
+:host([data-mini]) .panel-slot,
+:host([data-mini]) .queue-backdrop,
 :host([data-mini]) .library-link,
 :host([data-mini]) .spectrum,
 :host([data-mini]) .progress,
@@ -1288,11 +1348,27 @@ input.volume-range {
   block-size: 18px;
 }
 
+@media (min-width: 821px) and (aspect-ratio >= 4/3) {
+  .workspace {
+    column-gap: 0;
+    transition: grid-template-columns var(--panel-time) var(--panel-ease);
+  }
+
+  .lyrics-slot {
+    grid-area: 1 / 2;
+    contain: size;
+  }
+
+  :host([data-lyrics]) .lyrics-slot {
+    padding-inline-start: var(--panel-gap);
+  }
+}
+
 @media (min-width: 1120px) and (aspect-ratio >= 4/3) {
   .queue-shuffle { display: none; }
+
   .workspace {
     grid-template-columns: minmax(0, 1fr) minmax(0, var(--lyrics-column, 0fr)) minmax(0, var(--queue-column, 0fr));
-    column-gap: 0;
   }
 
   :host([data-lyrics]) .workspace {
@@ -1303,22 +1379,13 @@ input.volume-range {
     --queue-column: .52fr;
   }
 
-  .lyrics, .queue {
-    margin-inline-start: var(--panel-gap);
-    overflow: hidden;
+  .queue-slot {
+    grid-area: 1 / 3;
     contain: size;
   }
 
-  .lyrics {
-    grid-area: 1 / 2;
-  }
-
-  .queue {
-    grid-area: 1 / 3;
-  }
-
-  :host([data-queue-open]:not([data-mini])) .queue {
-    display: grid;
+  :host([data-queue-open]) .queue-slot {
+    padding-inline-start: var(--panel-gap);
   }
 }
 
@@ -1355,32 +1422,48 @@ input.volume-range {
 }
 
 @media (width < 1120px), (aspect-ratio < 4/3) {
-  :host([data-queue-open]:not([data-mini])) .shell::after {
+  .queue-backdrop {
+    display: block;
     position: fixed;
     z-index: 1;
     inset: 0;
     background: rgb(14 13 17 / 68%);
-    content: "";
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity var(--panel-time) var(--panel-ease), visibility 0s var(--panel-time);
   }
 
-  :host([data-queue-open]:not([data-mini])) .queue {
+  :host([data-queue-open]:not([data-mini])) .queue-backdrop {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s;
+  }
+
+  .queue-slot {
     position: fixed;
     z-index: 2;
     inset-inline: max(var(--gutter), calc((100% - 500px) / 2));
     inset-block-end: var(--gutter);
-    display: grid;
     block-size: min(512px, calc(100dvh - 2 * var(--gutter)));
+    transform: translateY(36px);
+    transition-property: transform, opacity;
+  }
+
+  :host([data-queue-open]) .queue-slot {
+    transform: translateY(0);
   }
 }
 
 @media (821px <= width < 1120px) and (aspect-ratio >= 4/3) {
-  :host([data-lyrics]:not([data-mini])) .workspace {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  .workspace {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, var(--lyrics-column, 0fr));
     grid-template-rows: minmax(0, 1fr);
   }
 
-  .lyrics {
-    contain: size;
+  :host([data-lyrics]) .workspace {
+    --lyrics-column: 1fr;
   }
 }
 
@@ -1404,8 +1487,21 @@ input.volume-range {
     inline-size: min(100%, clamp(200px, 50vh, 560px), calc(var(--stack-height) - var(--cover-clearance)));
   }
 
+  .workspace {
+    --lyrics-height: clamp(340px, 70dvh, 600px);
+    grid-template-rows: minmax(0, 1fr) var(--lyrics-row, 0px);
+    row-gap: var(--lyrics-gap, 0px);
+    transition: grid-template-rows var(--panel-time) var(--panel-ease),
+                row-gap var(--panel-time) var(--panel-ease);
+  }
+
+  :host([data-lyrics]) .workspace {
+    --lyrics-row: var(--lyrics-height);
+    --lyrics-gap: var(--panel-gap);
+  }
+
   .lyrics {
-    block-size: clamp(340px, 70dvh, 600px);
+    block-size: var(--lyrics-height);
     scroll-margin-block-start: var(--gutter);
   }
 }
@@ -1424,6 +1520,16 @@ input.volume-range {
     padding-block: 4px;
   }
 
+  .brand {
+    min-inline-size: 0;
+    justify-self: stretch;
+  }
+
+  .brand > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .search {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -1439,13 +1545,15 @@ input.volume-range {
   }
 }
 
+@media (max-width: 440px) {
+  .github-button {
+    display: none;
+  }
+}
+
 @media (max-width: 380px) {
   :host {
     --gutter: 12px;
-  }
-
-  .github-button {
-    display: none;
   }
 
   .transport-row, .playback-controls {
@@ -1502,9 +1610,42 @@ input.volume-range {
   }
 }
 
+:host([data-mini-motion]) .workspace,
+:host([data-mini-motion]) .panel-slot,
+:host([data-mini-motion]) .queue-backdrop {
+  transition: none;
+}
+
+:host([data-theme="violet"]) .play:not(:disabled) {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+:host([data-theme="violet"]) .play:hover:not(:disabled) {
+  background-color: var(--focus);
+}
+
+:host([data-theme="violet"]) .play:active:not(:disabled) {
+  background-color: #7c3aed;
+  color: var(--ink);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    :host([data-theme="violet"]:not([data-mini-motion])) .now,
+    :host([data-theme="violet"]) :is(.lyrics, .queue, .account-menu, .audio-settings),
+    :host([data-theme="violet"][data-mini]:not([data-mini-motion])) .shell {
+      background-color: rgb(20 16 36 / 72%);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 8px 26px rgb(11 7 22 / 24%);
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :host {
     --fade-time: 0ms;
+    --panel-time: 0ms;
   }
 }
 
