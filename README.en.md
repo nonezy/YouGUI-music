@@ -4,6 +4,8 @@
 
 A YouTube Music player for Linux with a Violet interface. It runs the official web player in a dedicated Chromium window with its own profile.
 
+With the queue open, Shuffle animates the reorder for about 1.7 seconds. Artwork and labels fade out while the tiles move. In narrow windows, the queue header also includes a Shuffle button.
+
 ## Install on Linux
 
 Install Chromium from your distribution's packages and install `curl`, then run the command.

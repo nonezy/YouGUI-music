@@ -137,6 +137,7 @@
         <aside id="queue-panel" class="queue panel" aria-labelledby="queue-title">
           <div class="queue-head">
             <h2 id="queue-title">Очередь</h2>
+            ${button("icon-button queue-shuffle", "Перемешать", "shuffle", "hidden")}
             ${button("icon-button queue-close", "Закрыть очередь", "close")}
           </div>
           <div class="queue-empty">
@@ -243,6 +244,7 @@
     const volume = find(".volume-range");
     const volumeButton = find(".volume-button");
     const shuffle = find(".shuffle");
+    const queueShuffle = find(".queue-shuffle");
     const repeat = find(".repeat");
     const queueList = find(".queue-list");
     const queueScroll = find(".queue-scroll");
@@ -272,6 +274,7 @@
     let miniMotion;
     let state;
     let renderedQueue;
+    let shuffleMotion;
     let artworkRequest;
     let displayedCover;
     let renderedLyrics;
@@ -399,8 +402,96 @@
       lyricsScroll.scrollTop = 0;
     }
 
+    function finishShuffle() {
+      if (!shuffleMotion) return;
+      clearTimeout(shuffleMotion.timer);
+      for (const animation of shuffleMotion.animations) animation.cancel();
+      shuffleMotion = null;
+      queueList.classList.remove("shuffling");
+      queueList.inert = false;
+      if (queueOpen && !mini && state) renderQueue(state.queue || []);
+    }
+
+    function moveShuffleTiles() {
+      const motion = shuffleMotion;
+      const next = state.queue || [];
+      if (next === renderedQueue) {
+        motion.timer = setTimeout(finishShuffle, 900);
+        return;
+      }
+
+      // Match occurrences separately when the same song appears twice.
+      const destinations = new Map();
+      const key = item => JSON.stringify([item.current, item.title, item.artist]);
+      for (let index = next.length - 1; index >= 0; index--) {
+        const id = key(next[index]);
+        if (!destinations.has(id)) destinations.set(id, []);
+        destinations.get(id).push(index);
+      }
+      const rows = [...queueList.children];
+      const slots = rows.map(row => row.offsetTop);
+      const offsets = renderedQueue.map((item, index) => {
+        const destination = destinations.get(key(item))?.pop();
+        // Replacement tracks have no previous slot. Their empty tiles cross
+        // the list before the new titles appear.
+        const target = destination ?? (item.current ? index : rows.length - 1 - index);
+        return slots[Math.min(target, slots.length - 1)] - slots[index];
+      });
+      const top = queueScroll.scrollTop;
+      const bottom = top + queueScroll.clientHeight;
+      rows.forEach((row, index) => {
+        const delta = offsets[index];
+        const from = slots[index];
+        if (!delta || Math.min(from, from + delta) > bottom ||
+            Math.max(from, from + delta) + row.offsetHeight < top) return;
+        const lane = delta < 0 ? 13 : -13;
+        motion.animations.push(row.animate([
+          { transform: "translate(0,0)" },
+          { transform: `translate(${lane}px,${delta * .44}px) scaleX(.95)`, offset: .46 },
+          { transform: `translate(0,${delta}px)` },
+        ], { duration: 1150, easing: "cubic-bezier(.36,0,.28,1)", fill: "forwards" }));
+      });
+      motion.moving = true;
+      motion.timer = setTimeout(() => {
+        if (shuffleMotion !== motion) return;
+        for (const animation of motion.animations) animation.cancel();
+        motion.revealing = true;
+        renderQueue(state.queue || []);
+        // Establish the hidden style on the freshly rendered metadata.
+        queueList.getBoundingClientRect();
+        queueList.classList.remove("shuffling");
+        motion.timer = setTimeout(finishShuffle, 263);
+      }, 1150);
+    }
+
+    function toggleShuffle() {
+      if (shuffleMotion) return;
+      if (!queueOpen || mini || reducedMotion.matches || renderedQueue?.length < 2) {
+        player.toggleShuffle();
+        return;
+      }
+      shuffleMotion = { animations: [], ready: false, moving: false, revealing: false };
+      queueList.inert = true;
+      queueList.classList.add("shuffling");
+      if (!player.toggleShuffle()) {
+        finishShuffle();
+        return;
+      }
+      shuffleMotion.timer = setTimeout(() => {
+        shuffleMotion.ready = true;
+        moveShuffleTiles();
+      }, 263);
+    }
+
     function renderQueue(queue) {
       if (queue === renderedQueue) return;
+      if (shuffleMotion && !shuffleMotion.revealing) {
+        if (shuffleMotion.ready && !shuffleMotion.moving) {
+          clearTimeout(shuffleMotion.timer);
+          moveShuffleTiles();
+        }
+        return;
+      }
       const previousCurrent = queueList.querySelector('[aria-current="true"]');
       const previousVisible = previousCurrent && previousCurrent.offsetTop < queueScroll.scrollTop + queueScroll.clientHeight &&
         previousCurrent.offsetTop + previousCurrent.offsetHeight > queueScroll.scrollTop;
@@ -528,6 +619,8 @@
 
       shuffle.hidden = !state.available || state.shuffle == null;
       shuffle.setAttribute("aria-pressed", String(Boolean(state.shuffle)));
+      queueShuffle.hidden = shuffle.hidden;
+      queueShuffle.setAttribute("aria-pressed", shuffle.getAttribute("aria-pressed"));
       repeat.hidden = !state.available || state.repeat == null;
       repeat.setAttribute("aria-pressed", String(Boolean(state.repeat && state.repeat !== "none")));
       setLabel(repeat, state.repeatLabel || (state.repeat === "one" ? "Повтор трека" : "Повтор"));
@@ -544,6 +637,7 @@
 
     function setQueue(open, focus = true) {
       queueOpen = open;
+      if (!open) finishShuffle();
       host.toggleAttribute("data-queue-open", open);
       queueToggle.setAttribute("aria-expanded", String(open));
       const modal = open && !wide.matches;
@@ -652,6 +746,7 @@
 
     function setMini(value) {
       if (value === mini) return;
+      finishShuffle();
       const animated = !source && !reducedMotion.matches;
       const from = animated && miniElements.map(miniGeometry);
       const fromSurface = animated && (miniMotion?.surface || (mini ? shell : now)).getBoundingClientRect();
@@ -742,6 +837,7 @@
 
     function setSource(value, remember = true) {
       if (value && !source) {
+        finishShuffle();
         sourceFocus = root.activeElement;
         finishMiniMotion();
       }
@@ -845,7 +941,8 @@
     bind(".play", "click", () => player.toggle());
     bind(".skip-back", "click", () => player.previous());
     bind(".skip-forward", "click", () => player.next());
-    bind(".shuffle", "click", () => player.toggleShuffle());
+    bind(".shuffle", "click", toggleShuffle);
+    bind(".queue-shuffle", "click", toggleShuffle);
     bind(".repeat", "click", () => player.toggleRepeat());
     bind(".queue-list", "click", (event) => {
       const selected = event.target.closest(".queue-track");
@@ -888,6 +985,7 @@
     wide.addEventListener("change", () => setQueue(wide.matches, !source && queuePanel.contains(root.activeElement)));
     window.addEventListener("resize", finishMiniMotion);
     reducedMotion.addEventListener("change", ({ matches }) => {
+      if (matches) finishShuffle();
       if (matches) finishMiniMotion();
     });
     document.addEventListener("pointerdown", (event) => {

@@ -929,6 +929,23 @@ input.volume-range {
   text-align: start;
 }
 
+.queue-list.shuffling .queue-track {
+  border-color: var(--border);
+  background: var(--panel-raised);
+}
+
+.queue-track > * {
+  transition: opacity 263ms ease;
+}
+
+.queue-list.shuffling .queue-track > * {
+  opacity: 0;
+}
+
+.queue-shuffle {
+  margin-inline-start: auto;
+}
+
 .queue-track:hover {
   background-color: var(--hover);
 }
@@ -1189,6 +1206,7 @@ input.volume-range {
 }
 
 @media (min-width: 1120px) and (aspect-ratio >= 4/3) {
+  .queue-shuffle { display: none; }
   .workspace {
     grid-template-columns: minmax(0, 1fr) minmax(0, var(--lyrics-column, 0fr)) minmax(0, var(--queue-column, 0fr));
     column-gap: 0;
