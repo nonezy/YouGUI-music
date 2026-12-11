@@ -128,11 +128,16 @@
         <section id="lyrics-panel" class="lyrics panel" aria-labelledby="lyrics-title" hidden>
           <div class="lyrics-head">
             <h2 id="lyrics-title">Текст песни</h2>
+            <div class="lyrics-modes" role="group" aria-labelledby="lyrics-title">
+              <button class="lyrics-full" type="button" aria-pressed="true">Весь текст</button>
+              <button class="lyrics-timed" type="button" aria-pressed="false" disabled>В такт</button>
+            </div>
           </div>
           <div class="lyrics-scroll" tabindex="0">
             <p class="lyrics-text" dir="auto"></p>
             <p class="lyrics-source" dir="auto" hidden></p>
           </div>
+          <div class="lyrics-sync" hidden></div>
         </section>
         <aside id="queue-panel" class="queue panel" aria-labelledby="queue-title">
           <div class="queue-head">
@@ -260,6 +265,9 @@
     const lyricsText = find(".lyrics-text");
     const lyricsSource = find(".lyrics-source");
     const lyricsJump = find(".lyrics-jump");
+    const lyricsFullButton = find(".lyrics-full");
+    const lyricsTimedButton = find(".lyrics-timed");
+    const lyricsSync = find(".lyrics-sync");
     const returnDock = find(".return-dock");
     const status = find(".transport-status");
     const wide = matchMedia("(min-width: 1120px) and (aspect-ratio >= 4/3)");
@@ -278,6 +286,9 @@
     let artworkRequest;
     let displayedCover;
     let renderedLyrics;
+    let timedLyrics = false;
+    let lyricLines = [];
+    let renderedLyricPhase;
     let previousVolume = 60;
     let seeking = false;
     let originalInert = false;
@@ -387,7 +398,10 @@
     }
 
     function renderLyrics(lyrics) {
-      if (lyrics === renderedLyrics) return;
+      if (lyrics === renderedLyrics) {
+        renderLyricPhase();
+        return;
+      }
       renderedLyrics = lyrics;
       const available = Boolean(lyrics?.text.trim());
       if (!available && (lyricsPanel.contains(root.activeElement) || root.activeElement === lyricsJump)) {
@@ -400,6 +414,49 @@
       lyricsJump.hidden = !available;
       host.toggleAttribute("data-lyrics", available);
       lyricsScroll.scrollTop = 0;
+      lyricLines = (lyrics?.cues || []).map(({ text }) => {
+        const line = document.createElement("p");
+        line.dir = "auto";
+        line.textContent = text;
+        return line;
+      });
+      lyricsSync.replaceChildren(...lyricLines);
+      renderLyricsMode();
+    }
+
+    function renderLyricsMode() {
+      const sync = timedLyrics && lyricLines.length > 0;
+      const english = host.lang === "en";
+      setText(lyricsFullButton, english ? "Full lyrics" : "Весь текст");
+      setText(lyricsTimedButton, english ? "Synced" : "В такт");
+      if (!lyricLines.length && root.activeElement === lyricsTimedButton) lyricsFullButton.focus();
+      lyricsFullButton.setAttribute("aria-pressed", String(!sync));
+      lyricsTimedButton.setAttribute("aria-pressed", String(sync));
+      lyricsTimedButton.disabled = !lyricLines.length;
+      lyricsScroll.hidden = sync;
+      lyricsSync.hidden = !sync;
+      renderedLyricPhase = undefined;
+      renderLyricPhase();
+    }
+
+    function renderLyricPhase() {
+      if (lyricsSync.hidden || !state) return;
+      const phase = state.lyricPhase;
+      if (phase === renderedLyricPhase) return;
+      const index = Math.floor((phase - 1) / 2);
+      const previous = Math.floor((renderedLyricPhase - 1) / 2);
+      const active = phase % 2 === 1;
+      if (index !== previous) {
+        lyricsSync.toggleAttribute("data-animate",
+          !state.lyricsSeeking && !seeking && !seekDelay && index === previous + 1);
+      }
+      for (const [lineIndex, line] of lyricLines.entries()) {
+        const offset = lineIndex - index;
+        line.className = offset === 0 ? (active ? "current" : "inactive") :
+          (["before", "", "after"][offset + 1] || (offset < 0 ? "off-top" : "off-bottom"));
+        line.setAttribute("aria-hidden", String(offset !== 0 || !active));
+      }
+      renderedLyricPhase = phase;
     }
 
     function finishShuffle() {
@@ -921,8 +978,16 @@
       focus.focus({ preventScroll: true });
     });
     bind(".library-link", "click", openLibrary);
+    lyricsFullButton.addEventListener("click", () => {
+      timedLyrics = false;
+      renderLyricsMode();
+    });
+    lyricsTimedButton.addEventListener("click", () => {
+      timedLyrics = true;
+      renderLyricsMode();
+    });
     lyricsJump.addEventListener("click", () => {
-      lyricsScroll.focus({ preventScroll: true });
+      (lyricsSync.hidden ? lyricsScroll : lyricsTimedButton).focus({ preventScroll: true });
       lyricsPanel.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "instant" : "smooth" });
     });
     bind(".queue-action", "click", (event) => {

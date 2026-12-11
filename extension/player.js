@@ -117,6 +117,16 @@
     return undefined;
   }
 
+  // Even phases are gaps, odd phases are active cues. A phase changes only at a cue boundary.
+  function lyricPhase(lyrics, seconds) {
+    const cues = lyrics?.cues;
+    if (!cues) return 0;
+    const milliseconds = seconds * 1000;
+    const index = cues.findLastIndex(({ start }) => start <= milliseconds);
+    if (index < 0) return 0;
+    return index * 2 + (milliseconds < cues[index].end ? 1 : 2);
+  }
+
   class YouGUIPlayer {
     constructor(onState) {
       this.onState = onState;
@@ -161,7 +171,8 @@
           const media = message.target;
           if (!(media instanceof HTMLMediaElement) || !media.closest(PLAYER)) return;
           if (event === "loadstart" || event === "error") this.recoveredError = null;
-          if (event === "timeupdate" && Math.floor(media.currentTime) === this.lastState?.position) return;
+          if (event === "timeupdate" && Math.floor(media.currentTime) === this.lastState?.position &&
+              lyricPhase(this.lastState.lyrics, media.currentTime) === this.lastState.lyricPhase) return;
           this.schedule();
         }, options);
       }
@@ -285,10 +296,13 @@
       if (payload === this.lyricsPayload) return this.lyrics;
 
       try {
-        const { text, source } = JSON.parse(payload);
+        const { text, source, cues } = JSON.parse(payload);
         if (typeof text !== "string" || !text.trim() || typeof source !== "string") return null;
         this.lyricsPayload = payload;
-        this.lyrics = { text, source };
+        const validCues = Array.isArray(cues) && cues.length > 0 && cues.every((cue, index) =>
+          cue && typeof cue.text === "string" && Number.isFinite(cue.start) && Number.isFinite(cue.end) &&
+          cue.start >= 0 && cue.end > cue.start && (index === 0 || cue.start > cues[index - 1].start));
+        this.lyrics = { text, source, cues: validCues ? cues : null };
         return this.lyrics;
       } catch {
         return null;
@@ -350,6 +364,7 @@
       const nativeSpinner = bar?.querySelector(".spinner-container:not([hidden]) #buffering-spinner[active]");
 
       const playbackError = this.ad ? "" : this.playbackError(media);
+      const lyrics = this.readLyrics(available ? title : "");
 
       return {
         title,
@@ -367,7 +382,9 @@
         canPrevious: available && !this.ad && Boolean(this.panelControl(PREVIOUS)),
         canNext: available && !this.ad && Boolean(this.panelControl(NEXT)),
         queue: this.readQueue(),
-        lyrics: this.readLyrics(available ? title : ""),
+        lyrics,
+        lyricPhase: lyricPhase(lyrics, media?.currentTime || 0),
+        lyricsSeeking: Boolean(lyrics?.cues && media?.seeking),
         available,
         repeat: repeatMode(repeatButton),
         repeatLabel: repeatButton?.closest("ytmusic-miniplayer") ? repeatButton.getAttribute("aria-label") : null,

@@ -2,8 +2,11 @@
   "use strict";
 
   const pending = new Set();
+  const mobileCache = new Map();
   let failed;
   let lastResponse;
+  let nativeLyrics;
+  let lastCues;
   let serializedLyrics;
 
   function runs(value) {
@@ -20,10 +23,57 @@
     }
 
     const timed = contents?.elementRenderer?.newElement?.type?.componentType?.model?.timedLyricsModel?.lyricsData;
-    return {
-      text: timed?.timedLyricsData?.map((line) => line.lyricLine).join("\n").trim() || "",
+    const lines = Array.isArray(timed?.timedLyricsData) ? timed.timedLyricsData : [];
+    const lyrics = {
+      text: lines.map((line) => line?.lyricLine).join("\n").trim(),
       source: typeof timed?.sourceMessage === "string" ? timed.sourceMessage.trim() : "",
     };
+    const cues = lines.map((line) => {
+      const { startTimeMilliseconds, endTimeMilliseconds } = line?.cueRange ?? {};
+      return {
+        text: line?.lyricLine,
+        start: Number(startTimeMilliseconds ?? NaN),
+        end: Number(endTimeMilliseconds ?? NaN),
+      };
+    });
+    if (cues.length && cues.every(({ text, start, end }, index) =>
+      typeof text === "string" && Number.isFinite(start) && Number.isFinite(end) &&
+      start >= 0 && end > start && (index === 0 || start > cues[index - 1].start))) {
+      lyrics.cues = cues;
+    }
+    return lyrics;
+  }
+
+  function mobileCues(id) {
+    const cached = mobileCache.get(id);
+    if (cached && Date.now() < cached.retryAt) return cached.cues;
+    const entry = { cues: null, retryAt: Infinity };
+    mobileCache.delete(id);
+    mobileCache.set(id, entry);
+    if (mobileCache.size > 32) mobileCache.delete(mobileCache.keys().next().value);
+    loadMobileCues(id, entry);
+    return null;
+  }
+
+  async function loadMobileCues(id, entry) {
+    try {
+      // The web tab already authorized the lyrics. This separate anonymous request only adds timing.
+      const response = await fetch("/youtubei/v1/browse?alt=json", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          browseId: id,
+          context: { client: { clientName: "ANDROID_MUSIC", clientVersion: "7.21.50" }, user: {} },
+        }),
+      });
+      if (!response.ok) throw new Error("Mobile lyrics unavailable");
+      entry.cues = lyricsFrom(await response.json()).cues ?? null;
+      if (entry.cues) document.dispatchEvent(new Event("yougui-lyrics-ready"));
+    } catch {
+      entry.retryAt = Date.now() + 60_000;
+    }
   }
 
   function responseFor(store, id) {
@@ -86,10 +136,17 @@
       loadLyrics(store, tab, id);
       return;
     }
-    if (response !== lastResponse) {
+    const changed = response !== lastResponse;
+    if (changed) {
       lastResponse = response;
-      const lyrics = lyricsFrom(response);
-      serializedLyrics = lyrics.text ? JSON.stringify(lyrics) : "";
+      nativeLyrics = lyricsFrom(response);
+    }
+    const cues = nativeLyrics.cues || (nativeLyrics.text ? mobileCues(id) : null);
+    if (changed || cues !== lastCues) {
+      lastCues = cues;
+      serializedLyrics = nativeLyrics.text
+        ? JSON.stringify(cues ? { ...nativeLyrics, cues } : nativeLyrics)
+        : "";
     }
     if (serializedLyrics) {
       document.dispatchEvent(new CustomEvent("yougui-lyrics-state", { detail: serializedLyrics }));

@@ -1,0 +1,134 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YouGUI lyrics regression tests</title>
+<output>Running…</output>
+<ytmusic-app>
+  <ytmusic-player><div id="movie_player"><video class="html5-main-video"></video></div></ytmusic-player>
+  <ytmusic-player-bar><div class="content-info-wrapper"><span class="title">Fixture track</span></div></ytmusic-player-bar>
+  <ytmusic-player-page></ytmusic-player-page>
+</ytmusic-app>
+<script>
+  globalThis.chrome.runtime = {
+    getManifest: () => ({ version: "test" }),
+    getURL: (path) => new URL("../extension/" + path, location).href,
+  };
+  globalThis.YouGUIAudio = { mount() {} };
+  globalThis.YouGUISpectrum = { mount: () => () => {} };
+</script>
+<script src="../extension/player.js"></script>
+<script src="../extension/lyrics.js"></script>
+<script src="../extension/main.js"></script>
+<script>
+  const media = document.querySelector("video");
+  const page = document.querySelector("ytmusic-player-page");
+  const movie = document.querySelector("#movie_player");
+  const lines = ["Previous", "Current lyrics", "Next lyrics", "Final lyrics"];
+  const timedLyricsData = lines.map((lyricLine, index) => ({
+    lyricLine,
+    cueRange: {
+      startTimeMilliseconds: String(150 + index * 400),
+      endTimeMilliseconds: String(550 + index * 400),
+    },
+  }));
+  const timedResponse = { contents: { elementRenderer: { newElement: { type: {
+    componentType: { model: { timedLyricsModel: { lyricsData: { timedLyricsData } } } },
+  } } } } };
+  let response = plainResponse(lines.join("\n"));
+  let mobileRequests = 0;
+  let finishMobileRequest;
+  function plainResponse(text) {
+    return { contents: { sectionListRenderer: { contents: [{
+      musicDescriptionShelfRenderer: { description: { simpleText: text } },
+    }] } } };
+  }
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, options) => {
+    if (url !== "/youtubei/v1/browse?alt=json") return realFetch(url, options);
+    mobileRequests++;
+    const request = JSON.parse(options.body);
+    assert(request.browseId === browseEndpoint.browseId, "Mobile lookup is tied to the current lyrics tab");
+    assert(request.context.client.clientName === "ANDROID_MUSIC", "Request mobile lyrics");
+    assert(options.credentials === "omit", "Mobile lookup is anonymous");
+    if (mobileRequests > 1) return Promise.resolve({ ok: true, json: async () => ({}) });
+    return new Promise((resolve) => {
+      finishMobileRequest = () => resolve({ ok: true, json: async () => timedResponse });
+    });
+  };
+  const browseEndpoint = { browseId: "MPLYt-fixture" };
+  page.watchNextResponse = {
+    currentVideoEndpoint: { watchEndpoint: { videoId: "fixture" } },
+    contents: { singleColumnMusicWatchNextResultsRenderer: { tabbedRenderer: {
+      watchNextTabbedResultsRenderer: { tabs: [{ tabRenderer: { endpoint: { browseEndpoint } } }] },
+    } } },
+  };
+  movie.getVideoData = () => ({ video_id: "fixture", title: "Fixture track" });
+  page.ytmusicReduxBehavior = { store: { getState: () => ({
+    playerPage: { playerPageTabsContent: { [browseEndpoint.browseId]: response } },
+  }) } };
+
+  const nextTask = () => new Promise((resolve) => setTimeout(resolve, 20));
+  function assert(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  (async () => {
+    let root;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      root = document.querySelector("#yougui-music")?.shadowRoot;
+      if (root && !root.querySelector(".lyrics").hidden) break;
+      await nextTask();
+    }
+    assert(root, "Player mounted");
+    const find = (selector) => root.querySelector(selector);
+    const sync = find(".lyrics-sync");
+    const timed = find(".lyrics-timed");
+    assert(find(".lyrics-text").textContent === lines.join("\n"), "Full view uses all native lines");
+    assert(sync.hidden && timed.disabled, "Full view is available while mobile lyrics are loading");
+    for (let attempt = 0; attempt < 20 && !finishMobileRequest; attempt++) await nextTask();
+    assert(mobileRequests === 1 && finishMobileRequest, "Exactly one mobile lookup starts");
+    finishMobileRequest();
+    await nextTask();
+    assert(sync.hidden && !timed.disabled, "Mobile timing enables the switch without changing modes");
+    timed.click();
+    assert(sync.getBoundingClientRect().height > 100, "Timed viewport keeps its height");
+
+    async function tick(seconds, event = "timeupdate") {
+      Object.defineProperty(media, "currentTime", { value: seconds, configurable: true });
+      media.dispatchEvent(new Event(event));
+      await nextTask();
+    }
+
+    await tick(.2);
+    assert(find(".lyrics-sync .current")?.textContent === lines[0], "First timed line");
+    await tick(.6);
+    assert(find(".lyrics-sync .current")?.textContent === lines[1], "Sub-second timeupdate advances the text");
+    await tick(1);
+    assert(sync.hasAttribute("data-animate"), "Consecutive cues animate");
+    const outgoing = find(".lyrics-sync .off-top");
+    assert(outgoing?.textContent === lines[0], "Previous line exits through the top edge");
+    if (getComputedStyle(outgoing).transitionDuration !== "0s") {
+      const animation = outgoing.getAnimations().find(({ transitionProperty }) => transitionProperty === "transform");
+      animation?.finish();
+    }
+    assert(outgoing.getBoundingClientRect().bottom <= sync.getBoundingClientRect().top + 1, "Exit fully clears the viewport");
+    await tick(.2, "seeked");
+    assert(!sync.hasAttribute("data-animate") && find(".lyrics-sync .current")?.textContent === lines[0],
+      "Seeking backwards immediately selects the matching cue");
+
+    await tick(2);
+    assert(!find(".lyrics-sync .current"), "No line is highlighted after the final cue");
+
+    browseEndpoint.browseId = "MPLYt-another-track";
+    response = plainResponse("Untimed lyrics");
+    document.dispatchEvent(new Event("yougui-lyrics-ready"));
+    await nextTask();
+    assert(timed.disabled && sync.hidden && !find(".lyrics-scroll").hidden, "Untimed songs fall back to full view");
+    assert(find(".lyrics-text").textContent === "Untimed lyrics", "Plain lyrics remain visible");
+    await tick(3);
+    await tick(4);
+    assert(mobileRequests === 2, "Untimed mobile response is cached across playback updates");
+    document.querySelector("output").textContent = "PASS";
+  })().catch((error) => {
+    document.querySelector("output").textContent = "FAIL: " + error.message;
+  });
+</script>

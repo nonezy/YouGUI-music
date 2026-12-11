@@ -891,6 +891,89 @@ input.volume-range {
   overflow-wrap: anywhere;
 }
 
+.lyrics-head {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.lyrics-modes {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--backdrop);
+}
+
+.lyrics-modes button {
+  border: 0;
+  border-radius: inherit;
+  padding: 5px 9px;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lyrics-modes button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 28%, var(--panel));
+}
+
+.lyrics-modes button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.lyrics-modes button:disabled {
+  opacity: .46;
+  cursor: default;
+}
+
+.lyrics-sync {
+  position: relative;
+  overflow: hidden;
+  container-type: size;
+  margin-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 15%, var(--panel)), transparent 74%);
+}
+
+.lyrics-sync p {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: 5%;
+  transform: translateY(calc(-50% + var(--offset)));
+  opacity: .64;
+  color: var(--secondary);
+  font-size: clamp(18px, 6cqw, 30px);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.lyrics-sync[data-animate] p {
+  transition: transform 620ms cubic-bezier(.23, 1, .32, 1), opacity 400ms ease, color 400ms ease;
+}
+
+.lyrics-sync[data-animate] .current {
+  transition-timing-function: cubic-bezier(.34, 1.12, .64, 1), ease, ease;
+}
+
+.lyrics-sync .off-top { --offset: calc(-50cqh - 50% - 1px); }
+.lyrics-sync .off-bottom { --offset: calc(50cqh + 50% + 1px); }
+.lyrics-sync .before { --offset: max(-103px, -27cqh); }
+.lyrics-sync .after { --offset: min(103px, 27cqh); }
+.lyrics-sync .inactive, .lyrics-sync .current { --offset: 0px; }
+
+.lyrics-sync .current {
+  opacity: 1;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-sync[data-animate] p { transition: none; }
+}
+
 .queue-empty {
   display: flex;
   flex-direction: column;
