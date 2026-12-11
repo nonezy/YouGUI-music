@@ -8,22 +8,38 @@
   <ytmusic-player-page></ytmusic-player-page>
 </ytmusic-app>
 <script>
+  const audioRequests = [];
+  let receiveAudio;
   globalThis.chrome.runtime = {
+    connect: () => ({
+      onMessage: { addListener: (listener) => { receiveAudio = listener; } },
+      onDisconnect: { addListener() {} },
+      postMessage: (request) => {
+        audioRequests.push(request);
+        if (request.type === "get") {
+          receiveAudio({ type: "state", ok: true, sinks: [{ name: "test", label: "Test audio output" }] });
+        }
+      },
+    }),
     getManifest: () => ({ version: "test" }),
     getURL: (path) => new URL("../extension/" + path, location).href,
   };
   const themeKey = "yougui-music.theme";
   const initialTheme = new URLSearchParams(location.search).get("theme");
   const savedSettings = { [themeKey]: initialTheme };
-  globalThis.chrome.storage = { local: {
-    get: async (key) => ({ [key]: savedSettings[key] }),
-    set: async (values) => { Object.assign(savedSettings, values); },
-  } };
-  globalThis.YouGUIAudio = { mount() {} };
+  globalThis.chrome.storage = {
+    local: {
+      get: async (key) => ({ [key]: savedSettings[key] }),
+      set: async (values) => { Object.assign(savedSettings, values); },
+    },
+    onChanged: { addListener() {} },
+  };
+  globalThis.YouGUIEffects = class { set() {} };
   globalThis.YouGUISpectrum = { mount: () => () => {} };
 </script>
 <script src="../extension/player.js"></script>
 <script src="../extension/lyrics.js"></script>
+<script src="../extension/audio-ui.js"></script>
 <script src="../extension/main.js"></script>
 <script>
   const media = document.querySelector("video");
@@ -152,7 +168,21 @@
     find(".queue-close").click();
     assert(find(".queue").inert && root.activeElement === queueToggle, "Closing the queue restores focus");
 
+    const settings = find("#settings-dialog");
+    const settingsButton = find(".settings-button");
     const theme = find(".theme-select");
+    assert(settings?.contains(theme) && !find(".account-menu").contains(theme), "Appearance belongs to settings");
+    assert(settingsButton?.getAttribute("aria-label") === "Настройки", "The settings button has a general name");
+    const audioRequestsBeforeOpen = audioRequests.length;
+    settingsButton.focus();
+    settingsButton.click();
+    assert(settings.open, "The settings button opens the shared dialog");
+    await nextTask();
+    const audioOutput = find("#audio-output");
+    assert(audioRequests.length > audioRequestsBeforeOpen && !audioOutput.disabled, "Settings refresh audio outputs");
+    audioOutput.value = "test";
+    audioOutput.dispatchEvent(new Event("change"));
+    assert(audioRequests.at(-1)?.device === "test", "Output selection still reaches audio routing");
     const expectedTheme = initialTheme === "violet" ? "violet" : "classic";
     assert(theme?.value === expectedTheme && root.host.dataset.theme === expectedTheme,
       "The player restores the selected theme on load");
@@ -164,6 +194,10 @@
     theme.value = "classic";
     theme.dispatchEvent(new Event("change"));
     assert(getComputedStyle(root.host).getPropertyValue("--accent").trim() === "#c191f5", "Switching back restores the original palette");
+
+    find(".settings-close").click();
+    await nextTask();
+    assert(!settings.open && root.activeElement === settingsButton, "Closing settings returns focus to the gear");
 
     document.querySelector("output").textContent = "PASS";
   })().catch((error) => {

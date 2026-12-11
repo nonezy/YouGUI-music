@@ -99,8 +99,7 @@ button:disabled {
   cursor: default;
 }
 
-button:focus-visible, a:focus-visible, input[type="range"]:focus-visible,
-.theme-select:focus-visible {
+button:focus-visible, a:focus-visible, input[type="range"]:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -267,27 +266,6 @@ kbd {
   background: var(--hover);
 }
 
-.theme-setting {
-  display: grid;
-  gap: 6px;
-  margin-block-start: 4px;
-  padding: 8px;
-  border-block-start: 1px solid var(--border);
-  color: var(--secondary);
-  font-size: 13px;
-}
-
-.theme-select {
-  inline-size: 100%;
-  min-block-size: 36px;
-  padding-inline: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
-}
-
 .account-menu svg {
   color: var(--secondary);
 }
@@ -321,7 +299,7 @@ kbd {
   color: var(--accent);
 }
 
-.audio-settings {
+.settings-dialog {
   position: fixed;
   inset: 0;
   inline-size: min(424px, calc(100% - 2 * var(--gutter)));
@@ -337,16 +315,16 @@ kbd {
   pointer-events: auto;
 }
 
-.audio-settings[open] {
+.settings-dialog[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
-.audio-settings::backdrop {
+.settings-dialog::backdrop {
   background: rgb(14 13 17 / 68%);
 }
 
-.audio-head,
+.settings-head,
 .audio-section-head {
   display: flex;
   align-items: center;
@@ -354,18 +332,18 @@ kbd {
   gap: 12px;
 }
 
-.audio-head {
+.settings-head {
   min-block-size: 56px;
   padding: 8px 12px 8px 20px;
   border-bottom: 1px solid var(--border);
 }
 
-.audio-head h2 {
+.settings-head h2 {
   font-size: 18px;
   font-weight: 600;
 }
 
-.audio-body {
+.settings-body {
   padding: 16px 20px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -373,7 +351,7 @@ kbd {
   scrollbar-color: var(--slider-track) transparent;
 }
 
-.audio-about {
+.settings-about {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -384,7 +362,7 @@ kbd {
   font-size: 12px;
 }
 
-.audio-about a {
+.settings-about a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -394,23 +372,30 @@ kbd {
   color: var(--secondary);
 }
 
-.audio-about a:hover {
+.settings-about a:hover {
   background: var(--hover);
 }
 
-.audio-section {
+.settings-section {
   display: grid;
   gap: 8px;
 }
 
-.audio-section + .audio-section {
+.settings-section + .settings-section {
   margin-block-start: 16px;
   padding-block-start: 16px;
   border-top: 1px solid var(--border);
 }
 
-.audio-section > label[for="audio-output"], .audio-section-head h3 {
+.settings-section > h3 {
   margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-section > label[for="audio-output"], .audio-section-head h4 {
+  margin: 0;
+  color: var(--secondary);
   font-size: 14px;
   font-weight: 600;
 }
@@ -421,7 +406,7 @@ kbd {
   gap: 8px;
 }
 
-.audio-settings select {
+.settings-dialog select {
   min-inline-size: 0;
   inline-size: 100%;
   min-block-size: 40px;
@@ -437,15 +422,15 @@ kbd {
   transition: border-color var(--ease);
 }
 
-.audio-settings select:hover:not(:disabled) {
+.settings-dialog select:hover:not(:disabled) {
   border-color: var(--border-hover);
 }
 
-.audio-settings select:disabled {
+.settings-dialog select:disabled {
   color: var(--muted);
 }
 
-.audio-settings select:focus-visible,
+.settings-dialog select:focus-visible,
 .audio-check input:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -1633,7 +1618,7 @@ input.volume-range {
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
     :host([data-theme="violet"]:not([data-mini-motion])) .now,
-    :host([data-theme="violet"]) :is(.lyrics, .queue, .account-menu, .audio-settings),
+    :host([data-theme="violet"]) :is(.lyrics, .queue, .account-menu, .settings-dialog),
     :host([data-theme="violet"][data-mini]:not([data-mini-motion])) .shell {
       background-color: rgb(20 16 36 / 72%);
       backdrop-filter: blur(14px);
@@ -1654,7 +1639,7 @@ input.volume-range {
     color: GrayText;
   }
 
-  .audio-settings, .audio-settings select {
+  .settings-dialog, .settings-dialog select {
     border-color: CanvasText;
   }
 

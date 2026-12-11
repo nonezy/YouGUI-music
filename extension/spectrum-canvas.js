@@ -1,7 +1,9 @@
 (() => {
   "use strict";
 
-  const FRAME_INTERVAL = 32;
+  const FRAME_INTERVAL = 1000 / 60;
+  const RESOLUTION_SCALE = 1.5;
+  const GLOW_GAIN = 2;
   const QUIET_LEVEL = -82;
   const FULL_LEVEL = -25;
   const VIOLET = "133, 86, 190";
@@ -14,23 +16,33 @@
   class YouGUISpectrumCanvas {
     constructor(canvas) {
       this.canvas = canvas;
-      // Broad gradients stay smooth at this resolution even on ultrawide displays.
-      canvas.width = 384;
-      canvas.height = 256;
+      canvas.width = 384 * RESOLUTION_SCALE;
+      canvas.height = 256 * RESOLUTION_SCALE;
       this.context = canvas.getContext("2d");
       this.analyser = null;
       this.bands = [];
       this.frame = null;
-      this.lastFrame = 0;
+      this.lastFrame = null;
       this.drawFrame = (time) => this.tick(time);
       if (!this.context) return;
 
+      // Rasterize the static gradients once so each frame only blends their layers.
       this.glows = GLOWS.map(({ x, y, radius, opacity }) => {
-        const gradient = this.context.createRadialGradient(x, y, 0, x, y, radius);
-        gradient.addColorStop(0, `rgba(${VIOLET},${opacity})`);
-        gradient.addColorStop(.52, `rgba(${VIOLET},${opacity * .43})`);
+        const layer = canvas.ownerDocument.createElement("canvas");
+        layer.width = canvas.width;
+        layer.height = canvas.height;
+        const context = layer.getContext("2d");
+        const centerX = x * RESOLUTION_SCALE;
+        const centerY = y * RESOLUTION_SCALE;
+        const gradient = context.createRadialGradient(centerX, centerY, 0,
+          centerX, centerY, radius * RESOLUTION_SCALE);
+        const intensity = opacity * GLOW_GAIN;
+        gradient.addColorStop(0, `rgba(${VIOLET},${intensity})`);
+        gradient.addColorStop(.52, `rgba(${VIOLET},${intensity * .43})`);
         gradient.addColorStop(1, `rgba(${VIOLET},0)`);
-        return gradient;
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, layer.width, layer.height);
+        return layer;
       });
     }
 
@@ -38,7 +50,7 @@
       if (!this.context || this.analyser === analyser) return;
       if (this.frame !== null) cancelAnimationFrame(this.frame);
       this.frame = null;
-      this.lastFrame = 0;
+      this.lastFrame = null;
       this.analyser = analyser;
       this.canvas.classList.remove("is-active");
       if (!analyser) return;
@@ -54,12 +66,13 @@
     }
 
     tick(time) {
-      const elapsed = this.lastFrame ? time - this.lastFrame : FRAME_INTERVAL;
-      if (elapsed >= FRAME_INTERVAL) {
+      const elapsed = this.lastFrame === null ? FRAME_INTERVAL : time - this.lastFrame;
+      // Leave room for timestamp rounding on 60 Hz displays.
+      if (elapsed >= FRAME_INTERVAL - 1) {
         this.analyser.getFloatFrequencyData(this.bins);
         const duration = Math.min(elapsed, 80);
-        const attack = 1 - Math.exp(-duration / 95);
-        const release = 1 - Math.exp(-duration / 270);
+        const attack = 1 - Math.exp(-duration / 50);
+        const release = 1 - Math.exp(-duration / 220);
         for (const band of this.bands) {
           let peak = QUIET_LEVEL;
           for (let bin = band.start; bin < band.end; bin++) {
@@ -85,8 +98,7 @@
       this.bands.forEach(({ level }, index) => {
         if (level < .008) return;
         context.globalAlpha = level;
-        context.fillStyle = this.glows[index];
-        context.fillRect(0, 0, width, height);
+        context.drawImage(this.glows[index], 0, 0);
       });
     }
   }

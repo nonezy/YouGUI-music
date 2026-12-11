@@ -15,7 +15,7 @@
     music: '<path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/>',
     search: '<circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4 4"/>',
     account: '<circle cx="12" cy="8.5" r="3"/><path d="M5.2 20v-1.8a5.1 5.1 0 0 1 5.1-5.1h3.4a5.1 5.1 0 0 1 5.1 5.1V20"/>',
-    audio: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--panel)"/><circle cx="15.5" cy="12" r="2" fill="var(--panel)"/><circle cx="10.5" cy="18" r="2" fill="var(--panel)"/>',
+    settings: '<path d="M10 3h4l.5 2.4 1.6.9 2.3-.8 2 3.5-1.8 1.6v2.8l1.8 1.6-2 3.5-2.3-.8-1.6.9-.5 2.4h-4l-.5-2.4-1.6-.9-2.3.8-2-3.5 1.8-1.6v-2.8L3.6 9l2-3.5 2.3.8 1.6-.9z"/><circle cx="12" cy="12" r="3"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.2 6.1M20 5v6h-6"/>',
     mini: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 14.5h17M7.5 17h2"/>',
     expand: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
@@ -67,8 +67,8 @@
         </form>
         <div class="top-actions">
           <a class="icon-button github-button" href="${GITHUB_URL}" target="_blank" rel="noopener" aria-label="GitHub проекта" title="GitHub проекта">${icon("github")}</a>
-          ${button("icon-button account-button", "Аккаунт и настройки", "account", 'aria-expanded="false" aria-controls="account-menu"')}
-          ${button("icon-button audio-button", "Настройки звука", "audio", 'aria-haspopup="dialog"')}
+          ${button("icon-button account-button", "Аккаунт и история", "account", 'aria-expanded="false" aria-controls="account-menu"')}
+          ${button("icon-button settings-button", "Настройки", "settings", 'aria-haspopup="dialog" aria-controls="settings-dialog"')}
           ${button("icon-button mini-button", "Мини-плеер", "mini", 'aria-pressed="false"')}
           ${button("icon-button lyrics-toggle", "Текст песни", "lyrics", 'aria-controls="lyrics-panel" aria-expanded="false" disabled')}
           ${button("icon-button queue-toggle", "Очередь", "queue", 'aria-controls="queue-panel" aria-expanded="false"')}
@@ -76,12 +76,6 @@
             <button class="open-account" type="button">${icon("account")} Войти / аккаунт</button>
             <a href="https://music.youtube.com/history?yougui=official" target="_blank" rel="noopener">${icon("history")} История прослушиваний</a>
             <a href="https://myactivity.google.com/activitycontrols/youtube" target="_blank" rel="noopener">${icon("external")} Настройки истории</a>
-            <label class="theme-setting" for="player-theme">Оформление
-              <select id="player-theme" class="theme-select">
-                <option value="classic">Классическое</option>
-                <option value="violet">Violet · Liquid Glass</option>
-              </select>
-            </label>
           </div>
         </div>
       </header>
@@ -171,23 +165,29 @@
     <div class="return-dock" inert>
       <button class="return-button" type="button">${icon("return")} К плееру</button>
     </div>
-    <dialog class="audio-settings" aria-labelledby="audio-title">
-      <div class="audio-head">
-        <h2 id="audio-title">Настройки звука</h2>
-        ${button("icon-button audio-close", "Закрыть настройки звука", "close", "autofocus")}
+    <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+      <div class="settings-head">
+        <h2 id="settings-title">Настройки</h2>
+        ${button("icon-button settings-close", "Закрыть настройки", "close", "autofocus")}
       </div>
-      <div class="audio-body">
-        <section class="audio-section">
+      <div class="settings-body">
+        <section class="settings-section" aria-labelledby="appearance-title">
+          <h3 id="appearance-title">Оформление</h3>
+          <select id="player-theme" class="theme-select" aria-labelledby="appearance-title">
+            <option value="classic">Тёмная</option>
+            <option value="violet">Violet · Liquid Glass</option>
+          </select>
+        </section>
+        <section class="settings-section" aria-labelledby="sound-title">
+          <h3 id="sound-title">Звук</h3>
           <label for="audio-output">Аудиовыход</label>
           <div class="output-row">
             <select id="audio-output" aria-describedby="audio-route-status" disabled><option value="">Системный выход</option></select>
             ${button("icon-button audio-refresh", "Обновить аудиовыходы", "refresh")}
           </div>
           <p id="audio-route-status" class="audio-route-status" role="status"></p>
-        </section>
-        <section class="audio-section" aria-labelledby="effects-title">
           <div class="audio-section-head">
-            <h3 id="effects-title">Эффекты</h3>
+            <h4>Эффекты</h4>
             <button class="audio-reset" type="button">Сбросить</button>
           </div>
           ${effectRange("bass", "Низкие частоты", 12, "0 дБ")}
@@ -197,7 +197,7 @@
           <p class="audio-effect-status" role="status"></p>
         </section>
       </div>
-      <footer class="audio-about">
+      <footer class="settings-about">
         <p>Версия ${VERSION}</p>
         <a href="${GITHUB_URL}" target="_blank" rel="noopener">${icon("github")} GitHub проекта</a>
       </footer>
@@ -258,7 +258,8 @@
     const cover = find(".cover");
     const mascot = find(".nocta-mascot");
     const record = find(".record");
-    const audioDialog = find(".audio-settings");
+    const settingsDialog = find(".settings-dialog");
+    const settingsButton = find(".settings-button");
     const seek = find(".seek");
     const elapsed = find(".elapsed");
     const duration = find(".duration");
@@ -1041,6 +1042,11 @@
     });
     bind(".account-button", "click", () => setMenu(accountMenu.hidden));
     bind(".open-account", "click", openAccount);
+    settingsButton.addEventListener("click", () => {
+      if (!settingsDialog.open) settingsDialog.showModal();
+    });
+    bind(".settings-close", "click", () => settingsDialog.close());
+    settingsDialog.addEventListener("close", () => settingsButton.focus());
     themeSelect.addEventListener("change", () => {
       const selected = themeSelect.value;
       host.dataset.theme = selected;
@@ -1111,7 +1117,7 @@
     root.addEventListener("keydown", (event) => event.stopPropagation());
     root.addEventListener("keyup", (event) => event.stopPropagation());
     document.addEventListener("keydown", (event) => {
-      if (source || audioDialog.open || event.isComposing) return;
+      if (source || settingsDialog.open || event.isComposing) return;
       if ((event.ctrlKey || event.metaKey) && event.code === "KeyK") {
         event.preventDefault();
         event.stopImmediatePropagation();

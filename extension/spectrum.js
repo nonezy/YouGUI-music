@@ -6,7 +6,7 @@
   function mount(root) {
     const panel = root.querySelector(".spectrum");
     const toggle = root.querySelector(".spectrum-toggle");
-    const audioDialog = root.querySelector(".audio-settings");
+    const settingsDialog = root.querySelector(".settings-dialog");
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const renderer = new globalThis.YouGUISpectrumCanvas(panel.querySelector("canvas"));
     const signal = new globalThis.YouGUISpectrumSignal((analyser) => renderer.setAnalyser(analyser));
@@ -17,7 +17,7 @@
     let intersecting = false;
 
     function refresh() {
-      const showing = enabled && settingsReady && intersecting && !audioDialog.open &&
+      const showing = enabled && settingsReady && intersecting && !settingsDialog.open &&
         document.visibilityState === "visible" && !reduceMotion.matches;
       signal.set(showing ? media : null);
     }
@@ -41,7 +41,7 @@
       refresh();
     }, { threshold: 0.15 }).observe(panel);
 
-    new MutationObserver(refresh).observe(audioDialog, { attributeFilter: ["open"] });
+    new MutationObserver(refresh).observe(settingsDialog, { attributeFilter: ["open"] });
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("pagehide", () => signal.set(null));
     window.addEventListener("pageshow", refresh);

@@ -6,8 +6,7 @@
 
   function mount(root) {
     const find = (selector) => root.querySelector(selector);
-    const dialog = find(".audio-settings");
-    const opener = find(".audio-button");
+    const dialog = find(".settings-dialog");
     const output = find("#audio-output");
     const routeStatus = find(".audio-route-status");
     const effectStatus = find(".audio-effect-status");
@@ -130,12 +129,9 @@
       saveEffects(writeEffects(neutral));
     });
 
-    opener.addEventListener("click", () => {
-      if (dialog.open) return;
-      dialog.showModal();
-      refresh();
+    dialog.addEventListener("toggle", () => {
+      if (dialog.open) refresh();
     });
-    find(".audio-close").addEventListener("click", () => dialog.close());
     find(".audio-refresh").addEventListener("click", () => {
       const selected = latest?.selected || "";
       if (latest?.ok && latest.error && (!selected || latest.sinks?.some((sink) => sink.name === selected))) {
@@ -144,7 +140,6 @@
         refresh();
       }
     });
-    dialog.addEventListener("close", () => opener.focus());
     output.addEventListener("change", () => {
       setRouteStatus("Переключение аудиовыхода…");
       send({ type: "set", device: output.value });

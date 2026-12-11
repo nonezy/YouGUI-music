@@ -115,7 +115,7 @@
       }
       const analyser = context.createAnalyser();
       analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = 0.72;
+      analyser.smoothingTimeConstant = 0.60;
       analyser.minDecibels = -86;
       analyser.maxDecibels = -23;
       // An AnalyserNode needs no connection to the audible destination.
