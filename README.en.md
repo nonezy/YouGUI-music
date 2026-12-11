@@ -12,6 +12,8 @@ Install Chromium from your distribution's packages and install `curl`, then run 
 curl -fsSL https://raw.githubusercontent.com/nonezy/YouGUI-music/main/install.sh | sh
 ```
 
+On launch, the installed player checks the latest stable GitHub release in the background once a day. It verifies the SHA-256 checksum and applies a newer version on the next full restart. Include the executable `install.sh` beside `yougui-music` in Linux release archives.
+
 The installer checks the archive's checksum and runs under your regular user account. App files go under `${XDG_DATA_HOME:-$HOME/.local/share}/yougui-music`. Open the player from the application menu or use the launcher in `~/.local/bin`.
 
 ```sh

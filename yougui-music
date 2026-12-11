@@ -37,6 +37,10 @@ if [ "${1:-}" = --version ]; then
     exit 0
 fi
 
+if [ -x "${launcher%/*}/install.sh" ] && [ "$(readlink -- "$HOME/.local/bin/yougui-music" 2>/dev/null || true)" = "$launcher" ]; then
+    "${launcher%/*}/install.sh" --auto </dev/null >/dev/null 2>&1 &
+fi
+
 case $extension in
     *,*) fail 'Chromium требует путь к расширению без запятых.' ;;
 esac

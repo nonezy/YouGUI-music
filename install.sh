@@ -40,6 +40,20 @@ if [ -e "$desktop" ] || [ -L "$desktop" ]; then
         fail "An existing desktop entry already uses $desktop."
 fi
 
+case ${1:-} in
+    --auto)
+        # Only the active installed launcher may schedule updates.
+        [ "$(readlink -- "$launcher")" = "${0%/*}/yougui-music" ] || exit 0
+        stamp=$releases/.update-check
+        exec 9>"$releases/.update-lock"
+        flock -n 9 || exit 0
+        [ -z "$(find "$stamp" -mmin -1440 -print 2>/dev/null || true)" ] || exit 0
+        touch "$stamp"
+        ;;
+    --local|'') ;;
+    *) fail 'Unknown install option.' ;;
+esac
+
 archive=YouGUI-music-linux.tar.gz
 downloads=https://github.com/nonezy/YouGUI-music/releases/latest/download
 work=$(mktemp -d)
@@ -57,13 +71,19 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 -o "$work/$archive" "$downloads/$archive" ||
-    fail 'Could not download the release archive.'
-curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 -o "$work/$archive.sha256" "$downloads/$archive.sha256" ||
-    fail 'Could not download the release checksum.'
-IFS=' ' read -r expected _ < "$work/$archive.sha256" || fail 'The release checksum is missing.'
-actual=$(sha256sum < "$work/$archive")
-[ "${actual%% *}" = "$expected" ] || fail 'The release archive checksum did not match.'
+if [ "${1:-}" = --local ]; then
+    source_dir=$(dirname -- "$(readlink -f -- "$0")")
+    tar -czf "$work/$archive" --transform 's,^,YouGUI-music/,' -C "$source_dir" yougui-music audio-host.py extension install.sh
+else
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 -o "$work/$archive" "$downloads/$archive" ||
+        fail 'Could not download the release archive.'
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 -o "$work/$archive.sha256" "$downloads/$archive.sha256" ||
+        fail 'Could not download the release checksum.'
+    IFS=' ' read -r expected _ < "$work/$archive.sha256" || fail 'The release checksum is missing.'
+    actual=$(sha256sum < "$work/$archive")
+    [ "${actual%% *}" = "$expected" ] || fail 'The release archive checksum did not match.'
+
+fi
 
 mkdir -p -- "$releases" "$bin_dir" "$apps"
 release=$(mktemp -d "$releases/install.XXXXXXXX")
@@ -75,6 +95,13 @@ tar --no-same-owner -xzf "$work/$archive" -C "$release" --strip-components=1 ||
 [ -x "$release/yougui-music" ] && [ -x "$release/audio-host.py" ] &&
     [ -r "$release/extension/manifest.json" ] || fail 'The release archive is incomplete.'
 version=$("$release/yougui-music" --version) || fail 'Could not read the installed version.'
+
+if [ "${1:-}" = --auto ]; then
+    installed=$("$launcher" --version)
+    newest=$(printf '%s\n' "$installed" "$version" | sort -V | tail -1)
+    [ "$newest" != "$installed" ] || exit 0
+    [ -x "$release/install.sh" ] || fail 'The release lacks automatic update support.'
+fi
 
 launch_stage=$(mktemp -d "$bin_dir/.yougui-music.XXXXXXXX")
 desktop_stage=$(mktemp "$apps/.yougui-music.XXXXXXXX")
