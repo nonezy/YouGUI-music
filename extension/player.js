@@ -6,6 +6,7 @@
   const TITLE = ".content-info-wrapper .title, .ytmusicTrackInfoTitle";
   const PLAYER = "ytmusic-player #movie_player";
   const QUEUE = "ytmusic-player-queue";
+  const LYRICS_AVAILABLE = Object.freeze({ available: true });
   const QUEUE_ROW = "ytmusic-player-queue-item";
   const PLAY = "#play-pause-button, .play-pause-button, .ytmusicPlayerControlsPlayPauseButton button, .ytMusicSmallViewportMiniplayerPlayPauseButton button";
   const PREVIOUS = ".previous-button, .ytmusicPlayerControlsPreviousButton button";
@@ -15,6 +16,7 @@
   const VOLUME = "#volume-slider, #expand-volume-slider, .ytMusicMiniPlayerVolumePopup input[type=range]";
   const PROGRESS = "#progress-bar, input.ytMusicMiniPlayerProgressBar";
   const COVER = "ytmusic-player-page .background-thumbnail img";
+  const ROOTS = [PANELS, QUEUE, QUEUE_ROW, COVER].join(", ");
 
   const MEDIA_EVENTS = [
     "loadstart", "emptied", "loadedmetadata", "durationchange", "progress",
@@ -138,6 +140,7 @@
       this.queueState = [];
       this.queueDirty = true;
       this.lyricsEnabled = false;
+      this.lyricsVisible = true;
       this.lyricsPayload = "";
       this.lyrics = null;
       this.scheduled = false;
@@ -158,8 +161,9 @@
       });
       this.discoveryObserver = new MutationObserver((records) => {
         if (!this.player?.isConnected || !this.panels.length || this.panels.some((bar) => !bar.isConnected) ||
+            (this.queue && !this.queue.isConnected) || (this.cover && !this.cover.isConnected) ||
             records.some((record) => Array.from(record.addedNodes).some((node) =>
-              node.nodeType === Node.ELEMENT_NODE && (node.matches(PANELS) || node.querySelector(PANELS))))) {
+              node.nodeType === Node.ELEMENT_NODE && (node.matches(ROOTS) || node.querySelector(ROOTS))))) {
           this.schedule();
         }
       });
@@ -187,7 +191,16 @@
         Number(a.hasAttribute("disable-progress-bar")) - Number(b.hasAttribute("disable-progress-bar")));
       const player = document.querySelector(PLAYER);
       const cover = document.querySelector(COVER);
-      const queue = document.querySelector(QUEUE);
+      // During navigation an empty queue can remain ahead of the live one.
+      const queues = document.querySelectorAll(QUEUE);
+      let queue = queues[0] ?? null;
+      if (queues.length > 1) {
+        const candidates = Array.from(queues);
+        const selected = QUEUE_ROW + "[selected], " + QUEUE_ROW + '[aria-current="true"]';
+        queue = candidates.find(node => !isDisabled(node) && node.querySelector(selected)) ||
+          candidates.find(node => !isDisabled(node) && node.querySelector(QUEUE_ROW)) ||
+          candidates.find(node => node.querySelector(QUEUE_ROW)) || queue;
+      }
 
       if (panels.length !== this.panels.length || panels.some((panel, i) => panel !== this.panels[i])) {
         this.panels = panels;
@@ -285,13 +298,20 @@
       this.schedule();
     }
 
+    setLyricsVisible(visible) {
+      this.lyricsVisible = visible;
+      this.schedule();
+    }
+
     readLyrics(title) {
       if (!title || !this.lyricsEnabled || this.ad) return null;
       let payload;
       const receive = (event) => { payload = event.detail; };
       document.addEventListener("yougui-lyrics-state", receive, { once: true });
-      document.dispatchEvent(new CustomEvent("yougui-lyrics-read", { detail: title }));
+      const request = this.lyricsVisible ? "yougui-lyrics-read" : "yougui-lyrics-probe";
+      document.dispatchEvent(new CustomEvent(request, { detail: title }));
       document.removeEventListener("yougui-lyrics-state", receive);
+      if (!this.lyricsVisible) return payload === "available" ? LYRICS_AVAILABLE : null;
       if (typeof payload !== "string") return null;
       if (payload === this.lyricsPayload) return this.lyrics;
 
@@ -355,8 +375,21 @@
       const slider = this.panelControl(PROGRESS);
       const volumeSlider = this.panelControl(VOLUME);
       const bar = this.panels.find((panel) => panel.matches(BAR) && !isDisabled(panel) && text(panel, TITLE));
-      const title = text(bar, TITLE);
-      const thumbnail = artwork(bar, "img.image, .ytmusicTrackInfoThumbnailWrapper img");
+      const liveQueue = this.readQueue();
+      if (this.selection && (this.ad || media?.error || media?.ended ||
+          liveQueue.some(item => item.current && item.title === this.selection.item.title))) {
+        this.clearSelection();
+      }
+      // Only bridge a short gap after a manual click. Never reuse detached
+      // DOM nodes or make a previous queue actionable during a rebuild.
+      const pending = media && this.selection;
+      const queue = liveQueue.length || !pending ? liveQueue : pending.queue;
+      const fallback = !bar && !this.ad && media && !media.ended ?
+        queue.find(item => item.current) ?? pending?.item : null;
+      const metadata = !bar && media && !media.paused && !this.ad ? navigator.mediaSession?.metadata : null;
+      const title = text(bar, TITLE) || fallback?.title || metadata?.title || "";
+      const thumbnail = artwork(bar, "img.image, .ytmusicTrackInfoThumbnailWrapper img") ||
+        fallback?.artwork || metadata?.artwork?.[0]?.src || "";
       const duration = Number.isFinite(media?.duration) && !this.ad ? media.duration : null;
       const available = Boolean(title);
       const repeatButton = this.panelControl(REPEAT);
@@ -368,7 +401,7 @@
 
       return {
         title,
-        artist: text(bar, ".content-info-wrapper .byline, .ytmusicTrackInfoBylineItem").split(/\s+[•·]\s+/u)[0],
+        artist: text(bar, ".content-info-wrapper .byline, .ytmusicTrackInfoBylineItem").split(/\s+[•·]\s+/u)[0] || fallback?.artist || metadata?.artist || "",
         artwork: trackArtwork(thumbnail, this.cover),
         thumbnail,
         position: this.ad ? numberAttribute(slider, "aria-valuenow") || 0 : Math.floor(media?.currentTime || 0),
@@ -381,7 +414,7 @@
         canToggle: available && Boolean(this.panelControl(PLAY)),
         canPrevious: available && !this.ad && Boolean(this.panelControl(PREVIOUS)),
         canNext: available && !this.ad && Boolean(this.panelControl(NEXT)),
-        queue: this.readQueue(),
+        queue,
         lyrics,
         lyricPhase: lyricPhase(lyrics, media?.currentTime || 0),
         lyricsSeeking: Boolean(lyrics?.cues && media?.seeking),
@@ -443,6 +476,12 @@
       return true;
     }
 
+    clearSelection() {
+      if (!this.selection) return;
+      clearTimeout(this.selection.timer);
+      this.selection = null;
+    }
+
     selectQueue(index) {
       if (this.ad || !Number.isInteger(index) || index < 0) return false;
       const row = this.queueRows[index];
@@ -451,6 +490,16 @@
       if (!published || text(row, ".song-title") !== published.title || text(row, ".byline") !== published.artist) return false;
       const button = control(row, "ytmusic-play-button-renderer");
       if (!button) return false;
+      this.clearSelection();
+      this.selection = {
+        item: published,
+        queue: this.queueState.map((item, i) =>
+          item.current === (i === index) ? item : { ...item, current: i === index }),
+        timer: setTimeout(() => {
+          this.clearSelection();
+          this.schedule();
+        }, 3000),
+      };
       button.click();
       return true;
     }
@@ -464,6 +513,7 @@
     }
 
     close() {
+      this.clearSelection();
       this.closed = true;
       this.events.abort();
       this.panelObserver.disconnect();

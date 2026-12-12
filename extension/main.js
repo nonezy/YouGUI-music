@@ -271,9 +271,6 @@
     const shuffle = find(".shuffle");
     const queueShuffle = find(".queue-shuffle");
     const repeat = find(".repeat");
-    const queueList = find(".queue-list");
-    const queueScroll = find(".queue-scroll");
-    const queueEmpty = find(".queue-empty");
     const queueToggle = find(".queue-toggle");
     const queueClose = find(".queue-close");
     const miniButton = find(".mini-button");
@@ -283,14 +280,6 @@
     themeSelect.value = theme;
     const queuePanel = find(".queue");
     const lyricsPanel = find(".lyrics");
-    const lyricsScroll = find(".lyrics-scroll");
-    const lyricsText = find(".lyrics-text");
-    const lyricsSource = find(".lyrics-source");
-    const lyricsJump = find(".lyrics-jump");
-    const lyricsToggle = find(".lyrics-toggle");
-    const lyricsFullButton = find(".lyrics-full");
-    const lyricsTimedButton = find(".lyrics-timed");
-    const lyricsSync = find(".lyrics-sync");
     const returnDock = find(".return-dock");
     const status = find(".transport-status");
     const wide = matchMedia("(min-width: 1120px) and (aspect-ratio >= 4/3)");
@@ -304,15 +293,8 @@
     let mini = false;
     let miniMotion;
     let state;
-    let renderedQueue;
-    let shuffleMotion;
     let artworkRequest;
     let displayedCover;
-    let renderedLyrics;
-    let showLyrics = true;
-    let timedLyrics = false;
-    let lyricLines = [];
-    let renderedLyricPhase;
     let previousVolume = 60;
     let seeking = false;
     let originalInert = false;
@@ -321,7 +303,16 @@
     let volumeDelay;
     let lastCondition;
     let sourceFocus;
-    let player;
+    const player = new globalThis.YouGUIPlayer(update);
+    const queueView = globalThis.YouGUIQueueView.mount(root, {
+      player, icon, safeImage, reducedMotion, isVisible: () => queueOpen && !mini && !source,
+    });
+    const renderLyrics = globalThis.YouGUILyricsView.mount(root, {
+      player, reducedMotion,
+      isModal: () => queueOpen && !wide.matches,
+      isSeeking: () => seeking || Boolean(seekDelay),
+      focusFallback: () => (play.disabled ? search : play).focus({ preventScroll: true }),
+    });
 
     const bind = (selector, event, handler) => find(selector).addEventListener(event, handler);
     const setText = (element, text) => {
@@ -421,245 +412,6 @@
       if (request === artworkRequest) fadeOutCover();
     }
 
-    function updateLyricsVisibility() {
-      const open = showLyrics && !lyricsToggle.disabled;
-      lyricsToggle.setAttribute("aria-expanded", String(open));
-      lyricsPanel.hidden = !open;
-      lyricsPanel.inert = !open || (queueOpen && !wide.matches);
-      lyricsJump.hidden = !open;
-      host.toggleAttribute("data-lyrics", open);
-    }
-
-    function renderLyrics(lyrics) {
-      if (lyrics === renderedLyrics) {
-        if (lyrics) renderLyricPhase();
-        return;
-      }
-      renderedLyrics = lyrics;
-      const available = Boolean(lyrics?.text.trim());
-      if (!available && (lyricsPanel.contains(root.activeElement) ||
-          root.activeElement === lyricsJump || root.activeElement === lyricsToggle)) {
-        (play.disabled ? search : play).focus({ preventScroll: true });
-      }
-      lyricsToggle.disabled = !available;
-      updateLyricsVisibility();
-      // Keep the outgoing text during the closing transition.
-      if (!available) return;
-      setText(lyricsText, lyrics.text);
-      setText(lyricsSource, lyrics.source || "");
-      lyricsSource.hidden = !lyricsSource.textContent;
-      lyricsScroll.scrollTop = 0;
-      lyricLines = (lyrics?.cues || []).map(({ text }) => {
-        const line = document.createElement("p");
-        line.dir = "auto";
-        line.textContent = text;
-        return line;
-      });
-      lyricsSync.replaceChildren(...lyricLines);
-      renderLyricsMode();
-    }
-
-    function renderLyricsMode() {
-      const sync = timedLyrics && lyricLines.length > 0;
-      const english = host.lang === "en";
-      setText(lyricsFullButton, english ? "Full lyrics" : "Весь текст");
-      setText(lyricsTimedButton, english ? "Synced" : "В такт");
-      if (!lyricLines.length && root.activeElement === lyricsTimedButton) lyricsFullButton.focus();
-      lyricsFullButton.setAttribute("aria-pressed", String(!sync));
-      lyricsTimedButton.setAttribute("aria-pressed", String(sync));
-      lyricsTimedButton.disabled = !lyricLines.length;
-      lyricsScroll.hidden = sync;
-      lyricsSync.hidden = !sync;
-      renderedLyricPhase = undefined;
-      renderLyricPhase();
-    }
-
-    function renderLyricPhase() {
-      if (lyricsSync.hidden || !state) return;
-      const phase = state.lyricPhase;
-      if (phase === renderedLyricPhase) return;
-      const index = Math.floor((phase - 1) / 2);
-      const previous = Math.floor((renderedLyricPhase - 1) / 2);
-      const active = phase % 2 === 1;
-      if (index !== previous) {
-        lyricsSync.toggleAttribute("data-animate",
-          !state.lyricsSeeking && !seeking && !seekDelay && index === previous + 1);
-      }
-      for (const [lineIndex, line] of lyricLines.entries()) {
-        const offset = lineIndex - index;
-        line.className = offset === 0 ? (active ? "current" : "inactive") :
-          (["before", "", "after"][offset + 1] || (offset < 0 ? "off-top" : "off-bottom"));
-        line.setAttribute("aria-hidden", String(offset !== 0 || !active));
-      }
-      renderedLyricPhase = phase;
-    }
-
-    function finishShuffle() {
-      if (!shuffleMotion) return;
-      clearTimeout(shuffleMotion.timer);
-      for (const animation of shuffleMotion.animations) animation.cancel();
-      shuffleMotion = null;
-      queueList.classList.remove("shuffling");
-      queueList.inert = false;
-      if (queueOpen && !mini && state) renderQueue(state.queue || []);
-    }
-
-    function moveShuffleTiles() {
-      const motion = shuffleMotion;
-      const next = state.queue || [];
-      if (next === renderedQueue) {
-        motion.timer = setTimeout(finishShuffle, 900);
-        return;
-      }
-
-      // Match occurrences separately when the same song appears twice.
-      const destinations = new Map();
-      const key = item => JSON.stringify([item.current, item.title, item.artist]);
-      for (let index = next.length - 1; index >= 0; index--) {
-        const id = key(next[index]);
-        if (!destinations.has(id)) destinations.set(id, []);
-        destinations.get(id).push(index);
-      }
-      const rows = [...queueList.children];
-      const slots = rows.map(row => row.offsetTop);
-      const offsets = renderedQueue.map((item, index) => {
-        const destination = destinations.get(key(item))?.pop();
-        // Replacement tracks have no previous slot. Their empty tiles cross
-        // the list before the new titles appear.
-        const target = destination ?? (item.current ? index : rows.length - 1 - index);
-        return slots[Math.min(target, slots.length - 1)] - slots[index];
-      });
-      const top = queueScroll.scrollTop;
-      const bottom = top + queueScroll.clientHeight;
-      rows.forEach((row, index) => {
-        const delta = offsets[index];
-        const from = slots[index];
-        if (!delta || Math.min(from, from + delta) > bottom ||
-            Math.max(from, from + delta) + row.offsetHeight < top) return;
-        const lane = delta < 0 ? 13 : -13;
-        motion.animations.push(row.animate([
-          { transform: "translate(0,0)" },
-          { transform: `translate(${lane}px,${delta * .44}px) scaleX(.95)`, offset: .46 },
-          { transform: `translate(0,${delta}px)` },
-        ], { duration: 1150, easing: "cubic-bezier(.36,0,.28,1)", fill: "forwards" }));
-      });
-      motion.moving = true;
-      motion.timer = setTimeout(() => {
-        if (shuffleMotion !== motion) return;
-        for (const animation of motion.animations) animation.cancel();
-        motion.revealing = true;
-        renderQueue(state.queue || []);
-        // Establish the hidden style on the freshly rendered metadata.
-        queueList.getBoundingClientRect();
-        queueList.classList.remove("shuffling");
-        motion.timer = setTimeout(finishShuffle, 263);
-      }, 1150);
-    }
-
-    function toggleShuffle() {
-      if (shuffleMotion) return;
-      if (!queueOpen || mini || reducedMotion.matches || renderedQueue?.length < 2) {
-        player.toggleShuffle();
-        return;
-      }
-      shuffleMotion = { animations: [], ready: false, moving: false, revealing: false };
-      queueList.inert = true;
-      queueList.classList.add("shuffling");
-      if (!player.toggleShuffle()) {
-        finishShuffle();
-        return;
-      }
-      shuffleMotion.timer = setTimeout(() => {
-        shuffleMotion.ready = true;
-        moveShuffleTiles();
-      }, 263);
-    }
-
-    function renderQueue(queue) {
-      if (queue === renderedQueue) return;
-      if (shuffleMotion && !shuffleMotion.revealing) {
-        if (shuffleMotion.ready && !shuffleMotion.moving) {
-          clearTimeout(shuffleMotion.timer);
-          moveShuffleTiles();
-        }
-        return;
-      }
-      const previousCurrent = queueList.querySelector('[aria-current="true"]');
-      const previousVisible = previousCurrent && previousCurrent.offsetTop < queueScroll.scrollTop + queueScroll.clientHeight &&
-        previousCurrent.offsetTop + previousCurrent.offsetHeight > queueScroll.scrollTop;
-      renderedQueue = queue;
-      queueScroll.hidden = queue.length === 0;
-      queueEmpty.hidden = queue.length > 0;
-
-      const active = root.activeElement?.closest(".queue-track");
-      const activeIndex = active?.dataset.index;
-      const fragment = document.createDocumentFragment();
-      queue.forEach((item, index) => {
-        const li = document.createElement("li");
-        li.className = "queue-item";
-        const row = document.createElement("button");
-        row.type = "button";
-        row.className = "queue-track";
-        row.dataset.index = index;
-        row.title = [item.title, item.artist].filter(Boolean).join(" · ");
-        if (item.current) row.setAttribute("aria-current", "true");
-
-        const thumb = document.createElement("span");
-        thumb.className = "queue-thumb";
-        const thumbnail = safeImage(item.artwork);
-        if (thumbnail) {
-          const img = document.createElement("img");
-          img.loading = "lazy";
-          img.decoding = "async";
-          img.alt = "";
-          img.addEventListener("error", () => img.remove(), { once: true });
-          img.src = thumbnail;
-          thumb.append(img);
-        }
-        thumb.insertAdjacentHTML("afterbegin", icon("music"));
-
-        const info = document.createElement("span");
-        info.className = "queue-meta";
-        const title = document.createElement("span");
-        title.className = "queue-title";
-        title.dir = "auto";
-        title.textContent = item.title;
-        const byline = document.createElement("span");
-        byline.className = "queue-artist";
-        byline.dir = "auto";
-        byline.textContent = item.artist || "";
-        info.append(title, byline);
-        row.append(thumb, info);
-        if (item.current) {
-          const indicator = document.createElement("span");
-          indicator.className = "queue-current";
-          indicator.innerHTML = icon("play");
-          row.append(indicator);
-        }
-        li.append(row);
-        fragment.append(li);
-      });
-      queueList.replaceChildren(fragment);
-      const current = queueList.querySelector('[aria-current="true"]');
-      if (current) {
-        if (!previousCurrent || previousVisible) {
-          const top = current.offsetTop;
-          const bottom = top + current.offsetHeight;
-          const visibleTop = queueScroll.scrollTop;
-          const visibleBottom = visibleTop + queueScroll.clientHeight;
-          if (top < visibleTop || bottom > visibleBottom) {
-            queueScroll.scrollTo({
-              top: top < visibleTop ? top - 4 : bottom - queueScroll.clientHeight + 4,
-              behavior: previousCurrent && !reducedMotion.matches ? "smooth" : "instant",
-            });
-          }
-        }
-      }
-      if (activeIndex !== undefined) {
-        queueList.querySelector('[data-index="' + activeIndex + '"]')?.focus({ preventScroll: true });
-      }
-    }
-
     function updateSpectrum() {
       const visible = !source && !mini && !host.hasAttribute("data-mini-motion") && (!queueOpen || wide.matches);
       const playing = state?.available && !state.paused && !state.buffering && !state.muted && state.volume > 0;
@@ -723,13 +475,13 @@
         status.hidden = !notice;
         setText(status, notice);
       }
-      if (mini || !miniMotion) renderLyrics(state.lyrics || null);
-      if (queueOpen && !mini) renderQueue(state.queue || []);
+      if (mini || !miniMotion) renderLyrics(state);
+      if (queueOpen && !mini) queueView.render(state.queue);
     }
 
     function setQueue(open, focus = true) {
       queueOpen = open;
-      if (!open) finishShuffle();
+      if (!open) queueView.cancel();
       host.toggleAttribute("data-queue-open", open);
       queueToggle.setAttribute("aria-expanded", String(open));
       const modal = open && !wide.matches;
@@ -745,7 +497,7 @@
         queuePanel.removeAttribute("role");
         queuePanel.removeAttribute("aria-modal");
       }
-      if (open && !mini && state) renderQueue(state.queue || []);
+      if (open && !mini && state) queueView.render(state.queue);
       updateSpectrum();
       if (focus) (modal ? queueClose : queueToggle).focus();
     }
@@ -807,7 +559,7 @@
         const { display } = getComputedStyle(element);
         if (!bounds.width || !bounds.height || visibility !== "visible" || Number(opacity) === 0) continue;
 
-        const copy = element.cloneNode(true);
+        const copy = element === queuePanel ? queueView.copyPanel() : element.cloneNode(true);
         copy.removeAttribute("id");
         copy.hidden = false;
         copy.querySelectorAll("[id]").forEach((child) => child.removeAttribute("id"));
@@ -834,14 +586,14 @@
       if (!miniMotion) return;
       stopMiniMotion();
       if (!source && !mini && state) {
-        renderLyrics(state.lyrics || null);
+        renderLyrics(state);
         updateSpectrum();
       }
     }
 
     function setMini(value) {
       if (value === mini) return;
-      finishShuffle();
+      queueView.cancel();
       const animated = !source && !reducedMotion.matches;
       const from = animated && miniElements.map(miniGeometry);
       const fromSurface = animated && (miniMotion?.surface || (mini ? shell : now)).getBoundingClientRect();
@@ -932,7 +684,7 @@
 
     function setSource(value, remember = true) {
       if (value && !source) {
-        finishShuffle();
+        queueView.cancel();
         sourceFocus = root.activeElement;
         finishMiniMotion();
       }
@@ -1016,25 +768,6 @@
       focus.focus({ preventScroll: true });
     });
     bind(".library-link", "click", openLibrary);
-    lyricsFullButton.addEventListener("click", () => {
-      timedLyrics = false;
-      renderLyricsMode();
-    });
-    lyricsTimedButton.addEventListener("click", () => {
-      timedLyrics = true;
-      renderLyricsMode();
-    });
-    lyricsToggle.addEventListener("click", () => {
-      if (lyricsPanel.contains(root.activeElement) || root.activeElement === lyricsJump) {
-        lyricsToggle.focus({ preventScroll: true });
-      }
-      showLyrics = !showLyrics;
-      updateLyricsVisibility();
-    });
-    lyricsJump.addEventListener("click", () => {
-      (lyricsSync.hidden ? lyricsScroll : lyricsTimedButton).focus({ preventScroll: true });
-      lyricsPanel.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "instant" : "smooth" });
-    });
     bind(".queue-action", "click", (event) => {
       event.preventDefault();
       if (!wide.matches) setQueue(false, false);
@@ -1062,14 +795,9 @@
     bind(".play", "click", () => player.toggle());
     bind(".skip-back", "click", () => player.previous());
     bind(".skip-forward", "click", () => player.next());
-    bind(".shuffle", "click", toggleShuffle);
-    bind(".queue-shuffle", "click", toggleShuffle);
+    bind(".shuffle", "click", queueView.shuffle);
+    bind(".queue-shuffle", "click", queueView.shuffle);
     bind(".repeat", "click", () => player.toggleRepeat());
-    bind(".queue-list", "click", (event) => {
-      const selected = event.target.closest(".queue-track");
-      if (selected) player.selectQueue(Number(selected.dataset.index));
-    });
-
     seek.addEventListener("input", () => {
       seeking = true;
       setText(elapsed, time(Number(seek.value)));
@@ -1100,13 +828,18 @@
       }, 70);
     });
     volumeButton.addEventListener("click", () => {
+      if (volumeDelay) {
+        clearTimeout(volumeDelay);
+        volumeDelay = null;
+        if (volume.valueAsNumber > 0) previousVolume = volume.valueAsNumber;
+      }
       player.setVolume(state.muted || !state.volume ? previousVolume : 0);
     });
 
     wide.addEventListener("change", () => setQueue(wide.matches, !source && queuePanel.contains(root.activeElement)));
     window.addEventListener("resize", finishMiniMotion);
     reducedMotion.addEventListener("change", ({ matches }) => {
-      if (matches) finishShuffle();
+      if (matches) queueView.cancel();
       if (matches) finishMiniMotion();
     });
     document.addEventListener("pointerdown", (event) => {
@@ -1132,7 +865,6 @@
       }
     }, true);
 
-    player = new globalThis.YouGUIPlayer(update);
     state = player.snapshot();
     setQueue(queueOpen, false);
     setSource(source, false);

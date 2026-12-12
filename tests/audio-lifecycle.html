@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YouGUI audio lifecycle</title>
+<output>Running…</output>
+<ytmusic-player><div id="movie_player"><video class="html5-main-video"></video></div></ytmusic-player>
+<script>
+  let connect;
+  let receive;
+  let publish;
+  const requests = [];
+  const replies = [];
+  const nativePort = {
+    onMessage: { addListener(fn) { publish = fn; } },
+    onDisconnect: { addListener() {} },
+    postMessage(message) { requests.push(message); },
+  };
+  chrome.runtime = {
+    onConnect: { addListener(fn) { connect = fn; } },
+    connectNative: () => nativePort,
+  };
+</script>
+<script src="../extension/audio-worker.js"></script>
+<script src="../extension/effects.js"></script>
+<script>
+(async () => {
+  function assert(value, message) {
+    if (!value) throw new Error(message);
+  }
+  const first = document.querySelector("video");
+  const second = first.cloneNode();
+  Object.defineProperty(first, "paused", { value: false });
+  const effects = new YouGUIEffects();
+  // This element was routed through Web Audio before effects were switched off.
+  effects.media = first;
+  effects.context = {
+    state: "running", destination: {},
+    async suspend() { this.state = "suspended"; },
+    async resume() { this.state = "running"; },
+  };
+  effects.sources.set(first, { destination: effects.context.destination });
+  first.replaceWith(second);
+  second.dispatchEvent(new Event("pause"));
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert(effects.context.state === "suspended", "Suspend on pause");
+  second.replaceWith(first);
+  first.dispatchEvent(new Event("playing"));
+  assert(effects.context.state === "running", "Resume a previously routed video with effects off");
+
+  connect({
+    name: "yougui-audio", sender: { origin: "https://music.youtube.com", frameId: 0 },
+    onMessage: { addListener(fn) { receive = fn; } },
+    onDisconnect: { addListener() {} },
+    postMessage(message) { replies.push(message); },
+  });
+  receive({ type: "get" });
+  assert(publish && !requests.length, "Use the native start-up state without a second poll");
+  publish({ type: "state", ok: true });
+  assert(replies.length === 1, "Deliver initial state");
+  receive({ type: "get" });
+  receive({ type: "set", device: "test" });
+  assert(requests.map(r => r.type).join() === "get,set", "Forward refresh and device changes");
+  document.querySelector("output").textContent = "PASS";
+})().catch(error => document.querySelector("output").textContent = "FAIL: " + error.message);
+</script>

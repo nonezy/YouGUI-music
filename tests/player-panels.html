@@ -79,6 +79,18 @@
     await nextTask();
     assert(!state.seekable && !player.seek(5), "Respect a disabled range after a state change");
 
+    const queue = addPanel("ytmusic-player-queue", "<ytmusic-player-queue-item></ytmusic-player-queue-item>");
+    await nextTask();
+    assert(state.queue.length === 1, "Discover an inserted queue while paused");
+    const replacement = queue.cloneNode(true);
+    replacement.firstChild.innerHTML = '<span class="song-title">New queue</span>';
+    queue.replaceWith(replacement);
+    await nextTask();
+    assert(state.queue[0]?.title === "New queue", "Rebind a replaced queue");
+    replacement.remove();
+    await nextTask();
+    assert(!state.queue.length && !player.queueRows.length, "Drop removed queue rows while paused");
+
     const movie = media.parentElement;
     const layer = document.createElement("section");
     movie.append(layer);
@@ -117,6 +129,31 @@
     assert(!state.notice, "Pausing should not resurrect the recovered error");
     layer.remove();
     movie.parentElement.style.removeProperty("display");
+
+    // Manual selection can leave an empty old container ahead of the live one.
+    const manual = addPanel("ytmusic-player-queue", ["First", "Second"].map(title =>
+      `<ytmusic-player-queue-item><span class="song-title">${title}</span>
+        <ytmusic-play-button-renderer><button>Play</button></ytmusic-play-button-renderer>
+      </ytmusic-player-queue-item>`).join(""));
+    await nextTask();
+    const live = manual.cloneNode(true);
+    live.lastElementChild.setAttribute("selected", "");
+    manual.querySelectorAll("button")[1].onclick = () => {
+      Object.defineProperty(media, "paused", { value: false });
+      mini.querySelector(".ytmusicTrackInfoTitle").textContent = "";
+      manual.replaceChildren();
+      media.dispatchEvent(new Event("playing"));
+    };
+    assert(player.selectQueue(1), "Manual selection reaches the native queue");
+    await nextTask();
+    assert(state.queue.length === 2 && state.title === "Second", "Keep playback during native queue rebuild");
+    assert(!player.selectQueue(0), "Never click disconnected fallback rows");
+    app.append(live);
+    await nextTask();
+    assert(state.queue[1]?.current && state.title === "Second", "Recover from a second populated queue");
+    let routed = false;
+    live.querySelector("button").onclick = () => { routed = true; };
+    assert(player.selectQueue(0) && routed, "Route the next click to the live queue");
 
     document.querySelector("output").textContent = "PASS";
   } finally {

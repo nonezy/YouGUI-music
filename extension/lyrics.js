@@ -110,7 +110,7 @@
     renderer.data = tab;
   }
 
-  document.addEventListener("yougui-lyrics-read", ({ detail: title }) => {
+  function readLyrics({ type, detail: title }) {
     if (typeof title !== "string" || !title) return;
     const page = document.querySelector("ytmusic-player-page");
     const video = document.querySelector("ytmusic-player #movie_player")?.getVideoData?.();
@@ -140,9 +140,15 @@
     if (changed) {
       lastResponse = response;
       nativeLyrics = lyricsFrom(response);
+      serializedLyrics = undefined;
+    }
+    if (type === "yougui-lyrics-probe") {
+      // Keep the toggle available without loading mobile timings or sending full lyrics.
+      if (nativeLyrics.text) document.dispatchEvent(new CustomEvent("yougui-lyrics-state", { detail: "available" }));
+      return;
     }
     const cues = nativeLyrics.cues || (nativeLyrics.text ? mobileCues(id) : null);
-    if (changed || cues !== lastCues) {
+    if (serializedLyrics === undefined || cues !== lastCues) {
       lastCues = cues;
       serializedLyrics = nativeLyrics.text
         ? JSON.stringify(cues ? { ...nativeLyrics, cues } : nativeLyrics)
@@ -151,5 +157,8 @@
     if (serializedLyrics) {
       document.dispatchEvent(new CustomEvent("yougui-lyrics-state", { detail: serializedLyrics }));
     }
-  });
+  }
+
+  document.addEventListener("yougui-lyrics-read", readLyrics);
+  document.addEventListener("yougui-lyrics-probe", readLyrics);
 })();

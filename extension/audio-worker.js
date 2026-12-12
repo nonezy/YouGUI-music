@@ -41,8 +41,10 @@ chrome.runtime.onConnect.addListener((tab) => {
   if (latest) tab.postMessage(latest);
   tab.onMessage.addListener((message) => {
     if (message?.type === "get") {
-      connectDeviceHost();
-      native.postMessage({ type: "get" });
+      // The Python host publishes once as soon as the connection opens.
+      if (native) native.postMessage({ type: "get" });
+      else connectDeviceHost();
+      return;
     }
     if (message?.type !== "set" || typeof message.device !== "string") return;
     if (!/^[a-zA-Z0-9._:+-]{0,255}$/u.test(message.device)) return;

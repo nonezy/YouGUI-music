@@ -40,6 +40,8 @@
 <script src="../extension/player.js"></script>
 <script src="../extension/lyrics.js"></script>
 <script src="../extension/audio-ui.js"></script>
+<script src="../extension/queue-view.js"></script>
+<script src="../extension/lyrics-view.js"></script>
 <script src="../extension/main.js"></script>
 <script>
   const media = document.querySelector("video");
@@ -138,12 +140,26 @@
     assert(!sync.hasAttribute("data-animate") && find(".lyrics-sync .current")?.textContent === lines[0],
       "Seeking backwards immediately selects the matching cue");
 
+    find(".lyrics-toggle").click();
+    let changes = 0;
+    const watch = new MutationObserver(records => changes += records.length);
+    watch.observe(sync, { attributes: true, subtree: true, childList: true });
+    await tick(.6);
+    watch.disconnect();
+    assert(!changes, "Skip cue updates while lyrics are closed");
+    find(".lyrics-toggle").click();
+    await nextTask();
+    assert(find(".lyrics-sync .current")?.textContent === lines[1], "Catch up on reopen");
     await tick(2);
     assert(!find(".lyrics-sync .current"), "No line is highlighted after the final cue");
 
+    find(".lyrics-toggle").click();
     browseEndpoint.browseId = "MPLYt-another-track";
     response = plainResponse("Untimed lyrics");
     document.dispatchEvent(new Event("yougui-lyrics-ready"));
+    await nextTask();
+    assert(mobileRequests === 1 && !find(".lyrics-toggle").disabled, "Defer hidden timing request");
+    find(".lyrics-toggle").click();
     await nextTask();
     assert(timed.disabled && sync.hidden && !find(".lyrics-scroll").hidden, "Untimed songs fall back to full view");
     assert(find(".lyrics-text").textContent === "Untimed lyrics", "Plain lyrics remain visible");
@@ -167,6 +183,20 @@
     assert(find(".queue-close").offsetHeight > 0 && !find(".queue").inert, "Opened queue renders accessible controls");
     find(".queue-close").click();
     assert(find(".queue").inert && root.activeElement === queueToggle, "Closing the queue restores focus");
+
+    const slider = document.createElement("div");
+    slider.id = "volume-slider";
+    slider.setAttribute("value", "50");
+    document.querySelector("ytmusic-player-bar").append(slider);
+    await nextTask();
+    const volume = find(".volume-range");
+    volume.value = "80";
+    volume.dispatchEvent(new Event("input"));
+    find(".volume-button").click();
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert(slider.getAttribute("value") === "0", "Mute cancels a pending slider write");
+    find(".volume-button").click();
+    assert(slider.getAttribute("value") === "80", "Restore the last slider position");
 
     const settings = find("#settings-dialog");
     const settingsButton = find(".settings-button");

@@ -78,7 +78,8 @@
 
       clearTimeout(this.suspendTimer);
       if (!this.active) {
-        if (media === this.media) this.context.resume().catch(() => {});
+        // A previously routed element still plays through this context after reinsertion.
+        if (this.sources.has(media)) this.context.resume().catch(() => {});
         return;
       }
       if (media.readyState < HTMLMediaElement.HAVE_METADATA) return;

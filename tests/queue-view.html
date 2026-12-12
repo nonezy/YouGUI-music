@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YouGUI queue regression tests</title>
+<output>Running…</output>
+<div id="fixture"></div>
+<script src="../extension/queue-view.js"></script>
+<script>
+(async () => {
+  function assert(value, message) {
+    if (!value) throw new Error(message);
+  }
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const root = document.querySelector("#fixture").attachShadow({ mode: "open" });
+  root.innerHTML = `
+    <style>
+      .queue-scroll { height: 360px; overflow: auto; position: relative; }
+      .queue-list { list-style: none; margin: 0; padding: 0; }
+      .queue-item { height: 50px; margin-bottom: 4px; }
+    </style>
+    <aside><div class="queue-empty"></div>
+    <div class="queue-scroll"><ol class="queue-list"></ol></div></aside>`;
+  const list = root.querySelector(".queue-list");
+  const reducedMotion = { matches: false };
+  let calls = 0;
+  let selected;
+  const view = YouGUIQueueView.mount(root, {
+    player: {
+      toggleShuffle() { calls++; return true; },
+      selectQueue(index) { selected = index; },
+    },
+    icon: () => "", safeImage: () => "", isVisible: () => true, reducedMotion,
+  });
+  const queue = (titles, current = 0) => titles.map((title, i) => ({ title, artist: "Artist", current: i === current }));
+  const titles = Array.from({ length: 500 }, (_, i) => "Track " + i);
+  view.render(queue(titles));
+  const rows = [...list.children];
+  rows[2].firstChild.focus();
+  view.render(queue(titles, 1));
+  assert(rows.every((row, i) => row === list.children[i]), "Preserve every row on a selection change");
+  assert(root.activeElement === rows[2].firstChild, "Keep keyboard focus on the same button");
+  assert(list.querySelectorAll(".queue-current").length === 1 &&
+    rows[1].firstChild.getAttribute("aria-current") === "true", "Move the current indicator");
+
+  const scroll = root.querySelector(".queue-scroll");
+  scroll.scrollTop = 5400;
+  const preview = view.copyPanel();
+  const copies = preview.querySelectorAll(".queue-track");
+  assert(copies.length === 7 && copies[0].dataset.index === "100", "Only copy visible rows for mini mode");
+  scroll.scrollTop = 0;
+
+  function checkPositions(label) {
+    const tops = [...list.children].map(row => row.getBoundingClientRect().top).sort((a, b) => a - b);
+    assert(tops.every((top, index) => Math.abs(top - tops[0] - 54 * index) < .1), label);
+  }
+  async function shuffle(before, after) {
+    view.render(queue(before));
+    const previousCalls = calls;
+    view.shuffle();
+    view.shuffle();
+    assert(calls === previousCalls + 1 && list.inert, "Ignore repeat clicks while shuffling");
+    view.render(queue(after));
+    await wait(300);
+    const moves = list.getAnimations({ subtree: true });
+    assert(moves.length > 0, "Start tile movement");
+    for (const move of moves) {
+      move.pause();
+      move.currentTime = 0;
+    }
+    checkPositions("Start each tile at a different slot");
+    for (const move of moves) move.currentTime = move.effect.getTiming().duration - 1;
+    checkPositions("Settle into evenly spaced slots before the labels appear");
+    for (const move of moves) move.finish();
+    await wait(300);
+    assert(!list.inert && !list.classList.contains("shuffling"), "Release queue after reveal");
+    assert([...list.querySelectorAll(".queue-title")].map(el => el.textContent).join() === after.join(),
+      "Match final server order");
+    checkPositions("Keep even spacing after reveal");
+    list.lastChild.firstChild.click();
+    assert(selected === after.length - 1, "Select the new queue index");
+  }
+  await shuffle(["A", "B", "B", "C", "D"], ["A", "C", "D", "B", "X"]);
+  await shuffle(["A", "B", "B", "C", "D"], ["A", "D", "C"]);
+  await shuffle(["A", "B", "C"], ["A", "D", "C", "B", "X", "Y"]);
+
+  view.render(queue(["A", "B", "C"]));
+  view.shuffle();
+  view.render(queue(["A", "B", "C"]).map(row => ({ ...row, artwork: "loaded" })));
+  await wait(300);
+  assert(list.inert && !list.getAnimations({ subtree: true }).length, "Wait for reorder after a thumbnail update");
+  view.render(queue(["A", "C", "B"]));
+  await wait(300);
+  assert(list.getAnimations({ subtree: true }).length, "Start a delayed reorder");
+  view.cancel();
+  assert(!list.inert && !list.getAnimations({ subtree: true }).length, "Cancel active animation");
+  reducedMotion.matches = true;
+  view.shuffle();
+  view.render(queue(["A", "B", "C"]));
+  assert(!list.inert && list.children[1].querySelector(".queue-title").textContent === "B",
+    "Reduced motion updates immediately");
+  document.querySelector("output").textContent = "PASS";
+})().catch(error => document.querySelector("output").textContent = "FAIL: " + error.message);
+</script>
