@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YouGUI reactive background</title>
+<output>Running…</output>
+<style>canvas { display: block; width: 768px; height: 512px; background: #141024; }</style>
+<script src="../extension/spectrum-canvas.js"></script>
+<script>
+(async () => {
+  function assert(value, message) {
+    if (!value) throw new Error(message);
+  }
+
+  async function until(condition, message) {
+    const deadline = performance.now() + 4000;
+    while (!condition()) {
+      assert(performance.now() < deadline, message);
+      await new Promise(requestAnimationFrame);
+    }
+  }
+
+  const sample = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function alpha(canvas, x, y) {
+    sample.clearRect(0, 0, 8, 8);
+    sample.drawImage(canvas, Math.round(x * canvas.width / 384) - 4,
+      Math.round(y * canvas.height / 256) - 4, 8, 8, 0, 0, 8, 8);
+    return sample.getImageData(0, 0, 8, 8).data.filter((_, i) => i % 4 === 3);
+  }
+
+  for (const force2D of [false, true]) {
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    if (force2D) {
+      const get = canvas.getContext.bind(canvas);
+      canvas.getContext = (type, options) => type === "webgl2" ? null : get(type, options);
+    }
+    const renderer = new YouGUISpectrumCanvas(canvas);
+    let bin = 4;
+    const analyser = {
+      context: { sampleRate: 48000 }, fftSize: 2048, frequencyBinCount: 1024,
+      getFloatFrequencyData(bins) {
+        bins.fill(-Infinity);
+        if (bin) bins[bin] = -20;
+      },
+    };
+    renderer.setAnalyser(analyser);
+    await until(() => renderer.bands[0].level > .99, "Bass signal");
+    assert(canvas.isConnected && canvas.classList.contains("is-active"), "Active canvas");
+    renderer.paint();
+    const center = alpha(canvas, 52, 223);
+    assert(Math.min(...center) > 130 && Math.max(...center) < 155, "Bass intensity");
+    assert(Math.min(...alpha(canvas, 92, 223)) > 118, "Soft rolloff near the bass peak");
+    assert(Math.max(...alpha(canvas, 348, 211)) < 20, "No treble yet");
+    renderer.paint();
+    assert(center.join() === alpha(canvas, 52, 223).join(), "No flicker at constant levels");
+
+    if (canvas.getContext("webgl2")) {
+      const expectedWidth = width => Math.min(width * devicePixelRatio, Math.sqrt(2560 * 1440 * width / 512));
+      assert(Math.abs(canvas.width - expectedWidth(768)) <= 1, "Use physical pixels within the pixel budget");
+      assert(Math.max(...center) - Math.min(...center) >= 6, "Dither the smooth peak");
+      canvas.style.width = "400px";
+      await until(() => Math.abs(canvas.width - expectedWidth(400)) <= 1, "Resize with the panel");
+    }
+    bin = 32;
+    await until(() => renderer.bands[1].level > .99, "Midrange signal");
+    renderer.paint();
+    assert(Math.min(...alpha(canvas, 86, 38)) > 92, "Midrange in upper left");
+    bin = 160;
+    await until(() => renderer.bands[2].level > .99, "Treble signal");
+    renderer.paint();
+    assert(Math.min(...alpha(canvas, 348, 211)) > 92, "Treble in lower right");
+    bin = 0;
+    await until(() => !canvas.classList.contains("is-active"), "Fade to silence");
+    renderer.setAnalyser(null);
+    assert(renderer.frame === null, "Stop scheduling work on pause");
+    canvas.remove();
+  }
+  document.querySelector("output").textContent = "PASS";
+})().catch(error => document.querySelector("output").textContent = "FAIL: " + error.message);
+</script>
